@@ -1,0 +1,28 @@
+{
+  "name": "lead-distribution-widget",
+  "private": true,
+  "version": "0.1.0",
+  "type": "module",
+  "engines": {
+    "node": ">=20.11"
+  },
+  "scripts": {
+    "clean": "node scripts/clean.mjs",
+    "type-check": "tsc --noEmit -p tsconfig.json",
+    "test": "vitest run",
+    "build": "npm run clean && npm run type-check && node scripts/build.mjs && node scripts/package.mjs"
+  },
+  "devDependencies": {
+    "@testing-library/preact": "^3.2.6",
+    "@types/archiver": "^6.0.3",
+    "@types/node": "^22.10.5",
+    "archiver": "^7.0.1",
+    "esbuild": "^0.28.2",
+    "happy-dom": "^21.0.4",
+    "typescript": "^5.7.2",
+    "vitest": "^4.1.10"
+  },
+  "dependencies": {
+    "preact": "^10.29.8"
+  }
+}

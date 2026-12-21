@@ -1,0 +1,17 @@
+{
+  "widget": {
+    "name": "Lead distribution by promtchi",
+    "description": "Assigns new and moved leads to managers automatically: one after another or by workload. Gives the lead's contacts and company to the same manager, adds a task and a note.",
+    "short_description": "Automatic distribution of leads between managers",
+    "tour_description": "Choose a pipeline and stages, the managers and the method: one after another or by workload. Opens in the advanced settings or from the \"Distribution\" item of the left menu."
+  },
+  "advanced": {
+    "title": "Lead distribution"
+  },
+  "menu": {
+    "title": "Distribution"
+  },
+  "settings": {
+    "note": "Note (optional)"
+  }
+}

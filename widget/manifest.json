@@ -1,0 +1,54 @@
+{
+  "widget": {
+    "name": "widget.name",
+    "description": "widget.description",
+    "short_description": "widget.short_description",
+    "version": "0.8.0",
+    "interface_version": 2,
+    "init_once": false,
+    "locale": ["ru", "en"],
+    "installation": true,
+    "support": {
+      "link": "https://widget.promtchi.uz/ru/support/",
+      "email": "promtchiuz@gmail.com"
+    }
+  },
+  "locations": ["settings", "advanced_settings", "widget_page", "everywhere"],
+  "settings": {
+    "note": {
+      "name": "settings.note",
+      "type": "text",
+      "required": false
+    }
+  },
+  "tour": {
+    "is_tour": true,
+    "tour_images": {
+      "ru": ["/images/logo_main.png"],
+      "en": ["/images/logo_main.png"]
+    },
+    "tour_description": "widget.tour_description"
+  },
+  "advanced": {
+    "title": "advanced.title"
+  },
+  "left_menu": {
+    "autodial": {
+      "title": "menu.title",
+      "icon": "images/menu_icon.svg",
+      "sort": {
+        "after": "leads"
+      },
+      "icons": {
+        "light": "images/menu_light.svg",
+        "dark": "images/menu_dark.svg"
+      },
+      "submenu": {
+        "main": {
+          "title": "advanced.title",
+          "sort": 1
+        }
+      }
+    }
+  }
+}

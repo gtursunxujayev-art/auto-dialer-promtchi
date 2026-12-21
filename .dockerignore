@@ -1,0 +1,9 @@
+# The image needs only the backend package; everything else stays out of the build.
+*
+!backend/pyproject.toml
+!backend/README.md
+!backend/alembic.ini
+!backend/src
+!backend/migrations
+**/__pycache__
+**/*.pyc

@@ -1,0 +1,130 @@
+/* Lead distribution (promtchi). Every rule is scoped to .ld-root so nothing leaks into amoCRM.
+ * Teal accent from the promtchi brand, on amoCRM's light surfaces; the font is amoCRM's own. */
+
+.ld-root {
+  --ld-bg: #f5f7fa;
+  --ld-surface: #fff;
+  --ld-border: #e2e7ee;
+  --ld-text: #1c2027;
+  --ld-muted: #5d6877;
+  --ld-accent: #0fa89a;
+  --ld-accent-soft: #e3f7f4;
+  --ld-warn: #b26f00;
+  --ld-warn-soft: #fff4e0;
+  --ld-red: #c0392b;
+  --ld-red-soft: #fdecea;
+  color: var(--ld-text);
+  font-size: 13px;
+  line-height: 1.45;
+  /* Its own light panel, so the texts stay readable on amoCRM's dark theme too. */
+  background: var(--ld-bg);
+  border-radius: 12px;
+  margin: 0 20px 20px 0;
+  padding: 20px 24px 40px;
+  max-width: 1000px;
+  box-sizing: border-box;
+}
+.ld-root *, .ld-root *::before, .ld-root *::after { box-sizing: border-box; }
+
+.ld-header { display: flex; justify-content: space-between; align-items: flex-start; gap: 16px; margin-bottom: 16px; }
+.ld-title { font-size: 22px; font-weight: 500; margin: 0 0 4px; }
+.ld-h3 { font-size: 16px; font-weight: 500; margin: 0 0 12px; }
+.ld-muted, .ld-hint { color: var(--ld-muted); margin: 0; }
+.ld-hint { font-size: 12px; display: block; }
+.ld-empty { color: var(--ld-muted); padding: 24px; text-align: center; border: 1px dashed var(--ld-border); border-radius: 8px; }
+.ld-error { color: var(--ld-red); background: var(--ld-red-soft); padding: 8px 12px; border-radius: 6px; margin: 8px 0; }
+
+.ld-lang { display: inline-flex; border: 1px solid var(--ld-border); border-radius: 6px; overflow: hidden; }
+.ld-lang__btn { border: 0; background: var(--ld-surface); padding: 4px 10px; cursor: pointer; color: var(--ld-muted); font: inherit; }
+.ld-lang__btn--on { background: var(--ld-accent); color: #fff; }
+
+.ld-banner { display: flex; justify-content: space-between; align-items: center; gap: 12px; padding: 10px 14px; border-radius: 8px; background: var(--ld-accent-soft); margin-bottom: 12px; }
+.ld-banner--warn { background: var(--ld-warn-soft); color: var(--ld-warn); }
+
+.ld-tabs { display: flex; gap: 4px; border-bottom: 1px solid var(--ld-border); margin-bottom: 16px; }
+.ld-tab { border: 0; background: none; padding: 8px 14px; cursor: pointer; font: inherit; color: var(--ld-muted); border-bottom: 2px solid transparent; margin-bottom: -1px; }
+.ld-tab--on { color: var(--ld-text); border-bottom-color: var(--ld-accent); }
+
+.ld-stack > * + * { margin-top: 10px; }
+.ld-card { background: var(--ld-surface); border: 1px solid var(--ld-border); border-radius: 8px; padding: 14px 16px; }
+.ld-rule--off { opacity: 0.65; }
+.ld-rule__head { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin-bottom: 6px; }
+.ld-rule__name { font-size: 14px; font-weight: 500; }
+.ld-rule__body > div { margin-top: 2px; }
+.ld-chip { display: inline-block; padding: 1px 8px; border-radius: 10px; background: var(--ld-bg); color: var(--ld-muted); font-size: 12px; }
+.ld-chip--on { background: var(--ld-accent-soft); color: var(--ld-accent); }
+
+.ld-actions { display: flex; gap: 6px; flex-wrap: wrap; margin-top: 10px; }
+.ld-btn { border: 1px solid var(--ld-border); background: var(--ld-surface); color: var(--ld-text); border-radius: 6px; padding: 7px 14px; cursor: pointer; font: inherit; text-decoration: none; display: inline-block; }
+.ld-btn:hover { border-color: var(--ld-accent); }
+.ld-btn:disabled { opacity: 0.5; cursor: default; }
+.ld-btn--primary { background: var(--ld-accent); border-color: var(--ld-accent); color: #fff; }
+.ld-btn--danger { color: var(--ld-red); }
+.ld-btn--small { padding: 4px 10px; font-size: 12px; }
+
+.ld-editor fieldset { border: 0; padding: 0; margin: 0 0 18px; }
+.ld-field { display: block; margin-bottom: 14px; min-width: 0; }
+.ld-label { display: block; font-weight: 500; margin-bottom: 4px; }
+.ld-input { width: 100%; max-width: 480px; padding: 7px 10px; border: 1px solid var(--ld-border); border-radius: 6px; font: inherit; background: var(--ld-surface); color: var(--ld-text); }
+textarea.ld-input { resize: vertical; }
+.ld-chips { display: flex; flex-wrap: wrap; gap: 6px; margin: 6px 0; }
+.ld-check { display: inline-flex; align-items: center; gap: 6px; padding: 4px 10px 4px 8px; border: 1px solid var(--ld-border); border-left-width: 3px; border-radius: 6px; cursor: pointer; margin: 2px 6px 2px 0; }
+.ld-label.ld-check { border: 0; padding: 0; }
+.ld-radio { display: flex; gap: 8px; align-items: flex-start; margin: 6px 0; cursor: pointer; }
+.ld-radio > span { display: flex; flex-direction: column; }
+.ld-indent { margin-left: 24px; margin-top: 8px; }
+.ld-row { display: flex; gap: 12px; flex-wrap: wrap; }
+.ld-row > .ld-field { flex: 1 1 200px; }
+
+.ld-table { width: 100%; border-collapse: collapse; background: var(--ld-surface); border: 1px solid var(--ld-border); border-radius: 8px; }
+.ld-table th, .ld-table td { text-align: left; padding: 8px 10px; border-bottom: 1px solid var(--ld-border); vertical-align: top; }
+.ld-table th { font-weight: 500; color: var(--ld-muted); font-size: 12px; }
+.ld-table a { color: var(--ld-accent); }
+.ld-status { font-weight: 500; }
+.ld-status--assigned { color: var(--ld-accent); }
+.ld-status--skipped { color: var(--ld-warn); }
+.ld-status--failed { color: var(--ld-red); }
+
+.ld-note { padding: 8px 0; }
+.ld-note__title { font-size: 16px; font-weight: 500; margin-bottom: 6px; }
+
+/* Private integration form and discounts */
+.ld-steps { margin: 0; padding-left: 20px; display: grid; gap: 6px; line-height: 1.45; }
+.ld-copy { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; margin-top: 4px; }
+.ld-copy code { padding: 3px 6px; border-radius: 4px; background: var(--ld-accent-soft); word-break: break-all; user-select: all; }
+.ld-link { background: none; border: 0; padding: 0; color: var(--ld-accent); cursor: pointer; text-decoration: underline; font: inherit; justify-self: start; }
+.ld-banner--gift { flex-direction: column; align-items: stretch; gap: 6px; }
+.ld-banner--gift .ld-row { justify-content: space-between; align-items: center; gap: 8px; }
+textarea.ld-input { font-family: ui-monospace, monospace; font-size: 12px; resize: vertical; }
+
+/* The failed-payment notice, shown over any amoCRM page once per session. */
+.ld-notice-layer { position: fixed; inset: 0; z-index: 10000; background: rgba(13, 17, 23, 0.45); display: flex; align-items: center; justify-content: center; }
+.ld-root.ld-notice { margin: 0; padding: 20px 24px; width: calc(100% - 32px); max-width: 440px; background: var(--ld-surface); }
+.ld-notice p { margin: 0 0 8px; }
+.ld-notice__title { font-size: 16px; font-weight: 500; margin: 0 0 10px; }
+.ld-notice__actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 16px; }
+.ld-notice__actions .ld-btn { text-decoration: none; }
+.ld-confirm { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; }
+.ld-quality { overflow-x: auto; }
+.ld-masked { -webkit-text-security: disc; text-security: disc; font-family: monospace; }
+.ld-pulse { position: fixed; right: 16px; bottom: 88px; z-index: 10001; display: flex; flex-direction: column; align-items: flex-end; gap: 8px; margin: 0; padding: 0; background: transparent; border: 0; max-width: 340px; }
+.ld-offers { display: flex; flex-direction: column; gap: 8px; width: 320px; max-width: calc(100vw - 32px); }
+.ld-offer { background: var(--ld-surface); border: 2px solid var(--ld-accent); border-radius: 10px; padding: 12px 14px; }
+.ld-offer__head { display: flex; justify-content: space-between; align-items: center; gap: 8px; margin-bottom: 6px; }
+.ld-offer__timer { font-variant-numeric: tabular-nums; font-weight: 500; color: #0b7f73; }
+.ld-offer__lead { font-weight: 500; margin-bottom: 4px; word-break: break-word; }
+.ld-offer__result { margin: 10px 0 0; }
+.ld-offer__result--accepted { color: #0b7f73; }
+.ld-away { display: inline-flex; align-items: center; gap: 6px; border: 1px solid var(--ld-border); border-radius: 16px; background: var(--ld-surface); padding: 4px 12px; font: inherit; font-size: 12px; cursor: pointer; }
+.ld-away__dot { width: 8px; height: 8px; border-radius: 50%; background: var(--ld-accent); }
+.ld-away--off .ld-away__dot { background: #9aa4b2; }
+.ld-input--time { width: 110px; }
+.ld-input--num { width: 90px; }
+.ld-hours { display: inline-flex; align-items: center; gap: 6px; }
+.ld-plan { display: flex; flex-direction: column; gap: 8px; margin-top: 8px; }
+.ld-week__day .ld-check { min-width: 60px; }
+.ld-days { display: flex; flex-direction: column; gap: 6px; }
+.ld-share span:first-child { min-width: 160px; }
+.ld-tabs--small .ld-tab { padding: 4px 10px; font-size: 12px; }
+.ld-conditions { display: flex; flex-direction: column; gap: 6px; }
+.ld-condition .ld-input { width: auto; min-width: 120px; }
