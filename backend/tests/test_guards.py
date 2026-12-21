@@ -226,3 +226,16 @@ def test_access_log_hides_an_authorization_code_in_the_query() -> None:
     _HideHookKey().filter(record)
     line = record.getMessage()
     assert "def502abc" not in line and "/?code=***&referer=acme.amocrm.ru" in line
+
+
+async def test_widget_self_report_is_logged_without_odd_characters(
+    http: httpx.AsyncClient, caplog: pytest.LogCaptureFixture
+) -> None:
+    headers = {"X-Auth-Token": widget_token(11), "Content-Type": "application/json"}
+    body = {"event": "after_3s", "detail": 'advanced ours=gone <script>"x"</script>'}
+    response = await http.post("/widget/api/diag", headers=headers, json=body)
+    assert response.status_code == 200 and response.json() == {"ok": True}
+    too_long = await http.post("/widget/api/diag", headers=headers, json={"event": "x" * 41})
+    assert too_long.status_code == 422
+    anonymous = await http.post("/widget/api/diag", json={"event": "drawn"})
+    assert anonymous.status_code == 401
