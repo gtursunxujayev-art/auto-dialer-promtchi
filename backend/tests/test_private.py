@@ -11,6 +11,7 @@ import httpx
 import jwt
 import pytest
 from pydantic import ValidationError
+from structlog.testing import capture_logs
 
 from autodial.accounts import ClientPool
 from autodial.amo.meta import fetch_meta, store_meta
@@ -134,7 +135,7 @@ async def test_connect_checks_every_key(
     good = private_widget_token()
     cases = [
         # wrong secret: the widget token's signature does not match
-        (_keys(token, client_secret="wrong-secret-0123456789abcdef"), good, 400, "bad_keys"),
+        (_keys(token, client_secret="wrong-secret-0123456789abcdef"), good, 400, "bad_secret"),
         # wrong integration id
         (_keys(token, client_id="another-int-0001"), good, 400, "bad_keys"),
         # both keys of another integration than the one whose widget sent the request
@@ -334,3 +335,81 @@ async def test_payment_event_updates_discounts(pool: ClientPool, clock: FixedClo
             session, make_settings(payment_webhook_secret="p"), clock.now(), 555, clock.now()
         )
     assert state.discounts == ({"months": 6, "percent": 20, "ends_at": None},)
+
+
+async def test_keys_copied_with_spaces_or_invisible_characters_still_connect(
+    fresh: httpx.AsyncClient, pool: ClientPool, amo: FakeAmo
+) -> None:
+    token = long_lived(amo)
+    body = {
+        "client_id": f"  {PRIVATE_ID}\n",
+        "client_secret": f"\u200b{PRIVATE_SECRET[:10]} {PRIVATE_SECRET[10:]}\u00a0",
+        "long_lived_token": f'"{token[:40]}\n{token[40:]}"',
+    }
+    r = await fresh.post(CONNECT, json=body, headers={"X-Auth-Token": private_widget_token()})
+    assert r.status_code == 200, r.text
+    account = await _account(pool)
+    assert account is not None
+    assert pool.cipher.decrypt(account.private_client_secret) == PRIVATE_SECRET
+
+
+async def test_a_refusal_says_its_reason_in_words_too(
+    fresh: httpx.AsyncClient, amo: FakeAmo
+) -> None:
+    """A widget file older than a reason still shows the reason: the answer carries its text."""
+    token = long_lived(amo)
+    with capture_logs() as logs:
+        r = await fresh.post(
+            CONNECT,
+            json=_keys(token, client_secret="Parol123"),
+            headers={"X-Auth-Token": private_widget_token()},
+        )
+    assert r.status_code == 400
+    assert r.json()["detail"] == "bad_secret"
+    assert set(r.json()["message"]) == {"uz", "ru", "en"}
+    assert "secret key" in r.json()["message"]["en"]
+    (entry,) = [e for e in logs if e["event"] == "private_connect_token_refused"]
+    # What the typed secret looks like (a short saved password here), never what it is.
+    assert entry["secret_len"] == 8 and entry["secret_plain"] is True
+    assert "Parol123" not in repr(logs)
+
+
+async def test_a_correctly_signed_token_of_another_shape_still_connects(
+    fresh: httpx.AsyncClient, amo: FakeAmo
+) -> None:
+    """A widget token signed with the right secret connects whatever extra claims it carries
+    (a number in `sub` or `jti`) and with any HMAC size: only a wrong key is refused."""
+    token = long_lived(amo)
+    widget = jwt.encode(
+        {
+            "exp": int(time.time()) + 600,
+            "account_id": 555,
+            "client_uuid": PRIVATE_ID,
+            "iss": "https://acme.amocrm.ru",
+            "user_id": 11,
+            "sub": 11,
+            "jti": 12345,
+            "aud": "https://elsewhere.example",
+        },
+        PRIVATE_SECRET,
+        algorithm="HS512",
+    )
+    r = await fresh.post(CONNECT, json=_keys(token), headers={"X-Auth-Token": widget})
+    assert r.status_code == 200, r.text
+
+
+async def test_a_refused_token_logs_which_check_failed_and_its_shape(
+    fresh: httpx.AsyncClient, amo: FakeAmo
+) -> None:
+    token = long_lived(amo)
+    with capture_logs() as logs:
+        r = await fresh.post(
+            CONNECT,
+            json=_keys(token, client_secret="wrong-secret-0123456789abcdef"),
+            headers={"X-Auth-Token": private_widget_token()},
+        )
+    assert r.json()["detail"] == "bad_secret"
+    (entry,) = [e for e in logs if e["event"] == "private_connect_token_refused"]
+    assert entry["jwt_error"] == "InvalidSignatureError" and entry["token_alg"] == "HS256"
+    assert "client_uuid:str" in entry["token_claims"] and "account_id:int" in entry["token_claims"]
+    assert PRIVATE_ID not in repr(logs) and "wrong-secret" not in repr(logs)

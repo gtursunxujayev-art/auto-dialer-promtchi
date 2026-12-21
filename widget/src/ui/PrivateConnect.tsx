@@ -8,11 +8,20 @@ export function redirectUri(api: Api): string {
   return `${api.base}/oauth/amocrm/callback`;
 }
 
-const ERRORS = new Set(["bad_keys", "other_integration", "bad_token", "bad_code", "other_account", "admin_only", "expired", "amo_unavailable", "token_or_code"]);
+const ERRORS = new Set(["bad_keys", "bad_secret", "other_integration", "bad_token", "bad_code", "other_account", "admin_only", "expired", "amo_unavailable", "token_or_code"]);
 
+/** The screen always names the reason: the server's own refusal code, its words for a reason
+ * newer than this file, else what kind of failure it was (no answer, a field the server could
+ * not read, too many tries, a server fault). */
 export function errorText(err: unknown): string {
-  const code = err instanceof ApiError ? err.code : "";
-  return ERRORS.has(code) ? t(`private.err.${code}` as TextKey) : t("private.err.other");
+  if (!(err instanceof ApiError)) return t("private.err.other");
+  if (ERRORS.has(err.code)) return t(`private.err.${err.code}` as TextKey);
+  if (err.text) return err.text;
+  if (err.status === 0) return t("private.err.network");
+  if (err.status === 422) return t("private.err.bad_input");
+  if (err.status === 429) return t("private.err.rate");
+  if (err.status >= 500) return t("private.err.server");
+  return t("private.err.other");
 }
 
 /** The form a private integration shows: its id, secret key and a long-lived token (or a

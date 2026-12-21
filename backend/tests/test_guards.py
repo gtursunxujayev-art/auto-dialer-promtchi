@@ -197,3 +197,18 @@ async def test_a_body_that_never_arrives_is_cut_off(monkeypatch: pytest.MonkeyPa
     }
     await guards.Guards(inner)(scope, receive, send)
     assert sent[0]["status"] == 408 and not reached
+
+
+def test_access_log_hides_an_authorization_code_in_the_query() -> None:
+    record = logging.LogRecord(
+        "uvicorn.access",
+        logging.INFO,
+        __file__,
+        1,
+        '%s - "%s %s HTTP/%s" %d',
+        ("1.2.3.4:5", "GET", "/?code=def502abc&referer=acme.amocrm.ru&client_id=x", "1.1", 200),
+        None,
+    )
+    _HideHookKey().filter(record)
+    line = record.getMessage()
+    assert "def502abc" not in line and "/?code=***&referer=acme.amocrm.ru" in line

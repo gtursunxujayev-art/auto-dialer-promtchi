@@ -79,6 +79,7 @@ def create_app(
     app.include_router(hooks.router)
     app.include_router(oauth.router)
     app.include_router(private.router)
+    app.add_exception_handler(private.Refusal, private.refusal_response)
     app.include_router(widget_api.router)
     return app
 

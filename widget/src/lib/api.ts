@@ -1,3 +1,4 @@
+import { getLang } from "./i18n";
 export type HttpMethod = "GET" | "POST" | "PUT" | "DELETE";
 
 /** The widget's `self.$authorizedAjax`, as a promise: resolves with the JSON of a 2xx answer,
@@ -8,6 +9,8 @@ export class ApiError extends Error {
   constructor(
     readonly status: number,
     readonly code: string,
+    /** The server\'s own words for the refusal, in the user\'s language, when it sent them. */
+    readonly text: string | null = null,
   ) {
     super(`${status} ${code}`);
     this.name = "ApiError";
@@ -182,7 +185,8 @@ function toApiError(failure: unknown): ApiError {
   if (isRecord(failure) && typeof failure.status === "number" && failure.status > 0) {
     const body = failure.body;
     const code = isRecord(body) && typeof body.detail === "string" ? body.detail : `http_${failure.status}`;
-    return new ApiError(failure.status, code);
+    const words = isRecord(body) && isRecord(body.message) ? body.message[getLang()] : null;
+    return new ApiError(failure.status, code, typeof words === "string" && words ? words : null);
   }
   return new ApiError(0, "network");
 }
