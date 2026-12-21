@@ -45,9 +45,12 @@ ISSUER_DOMAINS = ("amocrm.ru", "amocrm.com", "kommo.com")
 class AuthError(Exception):
     """The disposable token is not valid for this account. `code` is safe to log."""
 
-    def __init__(self, code: str) -> None:
+    def __init__(self, code: str, detail: str | None = None) -> None:
         super().__init__(code)
         self.code = code
+        # Which JWT check failed (an exception class name such as InvalidSignatureError): safe
+        # to log, tells a wrong secret from a token shape the decoder did not accept.
+        self.detail = detail
 
 
 @dataclass(frozen=True)
@@ -80,7 +83,8 @@ def decode_disposable_token(
     """The token's claims once the signature, required claims, expiry and integration hold,
     else `AuthError`. Needs no account meta: runs before anything is read from amoCRM.
 
-    HS256 only; `exp` and (when present) `nbf` are checked against `now` with a 30 s leeway.
+    HMAC (HS256/384/512) only; `exp` and (when present) `nbf` are checked against `now`
+    with a 30 s leeway.
     """
     if not token or not secret:
         raise AuthError("missing_token" if not token else "no_secret")
@@ -88,7 +92,8 @@ def decode_disposable_token(
         claims: dict[str, Any] = jwt.decode(
             token,
             secret,
-            algorithms=["HS256"],
+            # amoCRM signs with HS256; the other HMAC sizes are as safe and cost nothing.
+            algorithms=["HS256", "HS384", "HS512"],
             options={
                 "require": list(REQUIRED_CLAIMS),
                 # Checked below against the injected `now`; `aud` is not part of the contract.
@@ -96,10 +101,14 @@ def decode_disposable_token(
                 "verify_nbf": False,
                 "verify_iat": False,
                 "verify_aud": False,
+                # A number in `sub` or `jti` must not refuse a correctly signed token: neither
+                # is used here (PyJWT 2.10+ refuses non-string ones by default).
+                "verify_sub": False,
+                "verify_jti": False,
             },
         )
-    except jwt.PyJWTError:
-        raise AuthError("bad_token") from None
+    except jwt.PyJWTError as exc:
+        raise AuthError("bad_token", type(exc).__name__) from None
     ts = now.timestamp()
     exp = claims["exp"]
     if not _is_number(exp) or ts > exp + LEEWAY_S:
@@ -332,3 +341,20 @@ async def require_admin(user: Annotated[WidgetUser, Depends(current_user)]) -> W
 
 CurrentUser = Annotated[WidgetUser, Depends(current_user)]
 AdminUser = Annotated[WidgetUser, Depends(require_admin)]
+
+
+def token_shape(token: str) -> dict[str, Any]:
+    """What a refused widget token looks like, never its values: the header's algorithm and each
+    claim's name with its type. Safe to log; tells a token shape we do not accept from a wrong
+    key."""
+    try:
+        header = jwt.get_unverified_header(token)
+        claims = jwt.decode(token, options={"verify_signature": False})
+    except jwt.PyJWTError:
+        return {"token_readable": False}
+    return {
+        "token_alg": str(header.get("alg"))[:16],
+        "token_claims": ",".join(f"{k}:{type(v).__name__}" for k, v in sorted(claims.items()))[
+            :400
+        ],
+    }

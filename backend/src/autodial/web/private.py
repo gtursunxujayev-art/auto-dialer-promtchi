@@ -45,6 +45,7 @@ from autodial.web.widget_auth import (
     _issuer_host,
     _within_rate,
     decode_disposable_token,
+    token_shape,
 )
 
 log = structlog.get_logger(__name__)
@@ -221,11 +222,11 @@ async def connect(request: Request, body: ConnectIn) -> dict[str, Any]:
         token_uuid, issuer = _unverified(request.headers.get(DISPOSABLE_TOKEN_HEADER, ""))
         # The signature failed and the token names another id: both keys are another one's.
         # (A valid signature with another id means the typed id alone is wrong: bad_keys.)
-        if exc.code == "bad_token" and token_uuid and token_uuid != body.client_id:
+        if exc.detail == "InvalidSignatureError" and token_uuid and token_uuid != body.client_id:
             code = "other_integration"
         # The token names the typed id but the signature fails: the secret key alone is wrong
         # (often a saved password a browser put in the field, or a key regenerated since).
-        elif exc.code == "bad_token" and token_uuid == body.client_id:
+        elif exc.detail == "InvalidSignatureError" and token_uuid == body.client_id:
             code = "bad_secret"
         log.warning(
             "private_connect_token_refused",
@@ -233,6 +234,8 @@ async def connect(request: Request, body: ConnectIn) -> dict[str, Any]:
             token_present=bool(request.headers.get(DISPOSABLE_TOKEN_HEADER)),
             issuer_domain=(issuer or "").split(".", 1)[-1] or None,
             same_integration=token_uuid == body.client_id if token_uuid else None,
+            jwt_error=exc.detail,
+            **token_shape(request.headers.get(DISPOSABLE_TOKEN_HEADER, "")),
             **(_shape(body.client_secret) if code == "bad_secret" else {}),
         )
         raise _fail(400, code) from None
