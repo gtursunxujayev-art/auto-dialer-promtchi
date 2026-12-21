@@ -35,6 +35,8 @@ export interface DialState {
   done: { calls: number; answered: number };
   /** After this many seconds of a call with no result the manager is asked (admin setting). */
   ringSeconds: number;
+  /** The phone system to press when a number offers several (admin setting). */
+  phoneSystem: string;
 }
 
 const OFFER_KEY = "promtchi-autodial-offer";
@@ -77,6 +79,7 @@ export class Dialer {
     error: null,
     done: { calls: 0, answered: 0 },
     ringSeconds: 45,
+    phoneSystem: "",
   };
   private listeners = new Set<(s: DialState) => void>();
   private timer: number | undefined;
@@ -120,7 +123,7 @@ export class Dialer {
 
   private loadRing(): void {
     this.api.settings().then(
-      (r) => this.set({ ringSeconds: r.settings.ring_seconds }),
+      (r) => this.set({ ringSeconds: r.settings.ring_seconds, phoneSystem: r.settings.phone_system ?? "" }),
       () => undefined,
     );
   }
@@ -302,7 +305,7 @@ export class Dialer {
     }
     this.set({ offer, call, phase: "calling", callSeconds: 0 });
     if (!onLeadCard(offer.lead.id, this.env.win)) openLead(offer.lead.id, this.env.win);
-    const how = await pressCall(this.env.doc, phone);
+    const how = await pressCall(this.env.doc, phone, 8000, this.state.phoneSystem);
     this.set({ how });
     void this.api.setHow(call.id, how).catch(() => undefined);
     this.poll();

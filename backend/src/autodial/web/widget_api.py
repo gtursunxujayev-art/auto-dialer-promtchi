@@ -173,6 +173,7 @@ class SettingsIn(BaseModel):
     user_ids: list[int] = Field(default_factory=list, max_length=500)
     order: Literal["new", "old"] = "new"
     ring_seconds: int = Field(default=45, ge=15, le=300)
+    phone_system: str = Field(default="", max_length=40)
 
     @field_validator("call_days")
     @classmethod

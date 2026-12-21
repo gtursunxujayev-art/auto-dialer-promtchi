@@ -188,6 +188,20 @@ export function SettingsTab({ api, meta }: { api: Api; meta: Meta }) {
           <span class="ld-label">{t("settings.ring")}</span>
           <input class="ld-input" type="number" min={15} max={300} value={conf.ring_seconds} onInput={num("ring_seconds")} />
         </label>
+        <label class="ld-field">
+          <span class="ld-label">{t("settings.phone_system")}</span>
+          <input
+            class="ld-input"
+            type="text"
+            maxLength={40}
+            autoComplete="off"
+            placeholder="UTeL"
+            value={conf.phone_system}
+            onInput={(e) => set({ phone_system: (e.target as HTMLInputElement).value })}
+            data-field="phone_system"
+          />
+          <span class="ld-hint">{t("settings.phone_system_hint")}</span>
+        </label>
       </fieldset>
       {error && <p class="ld-error">{error}</p>}
       {!ro && (

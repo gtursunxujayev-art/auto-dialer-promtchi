@@ -81,6 +81,7 @@ class DialSettings(Base):
     order: Mapped[str] = mapped_column(String(10), default="new")
     # Seconds the widget waits for the phone system to report the call before asking the manager.
     ring_seconds: Mapped[int] = mapped_column(Integer, default=45)
+    phone_system: Mapped[str] = mapped_column(String(40), default="")
     updated_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
 
 

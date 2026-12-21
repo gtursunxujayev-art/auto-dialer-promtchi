@@ -76,6 +76,8 @@ DEFAULTS: dict[str, Any] = {
     "user_ids": [],
     "order": "new",
     "ring_seconds": 45,
+    # The phone system to press when the number offers several (UTeL, onlinePBX ...); "" = first.
+    "phone_system": "",
 }
 
 

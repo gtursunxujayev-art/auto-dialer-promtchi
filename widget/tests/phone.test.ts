@@ -34,6 +34,15 @@ describe("phone", () => {
     expect(findCallItem(document)?.id).toBe("call");
   });
 
+  it("presses the phone system the admin named when a number offers several", () => {
+    document.body.innerHTML = `
+      <ul class="tips"><li class="tips-item" id="pbx">Позвонить через onlinePBX</li>
+      <li class="tips-item" id="utel">Позвонить через UTeL</li></ul>`;
+    expect(findCallItem(document, "utel")?.id).toBe("utel");
+    expect(findCallItem(document, "")?.id).toBe("pbx");
+    expect(findCallItem(document, "Zadarma")?.id).toBe("pbx");
+  });
+
   it("uses a tel: link when no call item opens", async () => {
     document.body.innerHTML = `<a href="tel:+998901234567" id="tel">+998 90 123 45 67</a>`;
     let clicks = 0;

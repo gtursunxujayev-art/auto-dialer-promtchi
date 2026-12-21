@@ -111,6 +111,8 @@ export interface DialSettings {
   user_ids: number[];
   order: "new" | "old";
   ring_seconds: number;
+  /** The phone system to press when a number offers several (UTeL, onlinePBX ...); "" = the first. */
+  phone_system: string;
 }
 /** [pipeline id, status id] */
 export type Stage = [number, number];

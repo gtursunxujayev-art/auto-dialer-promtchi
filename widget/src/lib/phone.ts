@@ -52,14 +52,19 @@ export function findNumber(doc: Document, phone: string): HTMLElement | null {
 }
 
 /** The phone system's "call" item in the list that opened after clicking the number. */
-export function findCallItem(doc: Document): HTMLElement | null {
+export function findCallItem(doc: Document, prefer = ""): HTMLElement | null {
   const items: HTMLElement[] = [];
   for (const selector of TIP_SELECTORS) {
     for (const el of Array.from(doc.querySelectorAll<HTMLElement>(selector))) {
       if (!items.includes(el) && visible(el)) items.push(el);
     }
   }
-  return items.find((el) => CALL_WORDS.test(el.textContent ?? "") || CALL_WORDS.test(el.getAttribute("title") ?? "")) ?? null;
+  const label = (el: HTMLElement) => `${el.textContent ?? ""} ${el.getAttribute("title") ?? ""} ${el.className}`;
+  const calls = items.filter((el) => CALL_WORDS.test(label(el)));
+  const want = prefer.trim().toLowerCase();
+  // Several phone systems on one number (UTeL and onlinePBX ...): the one the admin named.
+  const named = want ? calls.find((el) => label(el).toLowerCase().includes(want)) : undefined;
+  return named ?? calls[0] ?? null;
 }
 
 function click(el: HTMLElement): void {
@@ -82,13 +87,13 @@ export async function waitFor<T>(find: () => T | null, ms: number, step = 150): 
 }
 
 /** Presses the phone system's call button for `phone` in the open lead card. */
-export async function pressCall(doc: Document, phone: string, waitMs = 8000): Promise<How> {
+export async function pressCall(doc: Document, phone: string, waitMs = 8000, prefer = ""): Promise<How> {
   const number = await waitFor(() => findNumber(doc, phone), waitMs);
   if (!number) return "manual";
   const link = number.closest("a") ?? number;
   const href = link.getAttribute("href") ?? "";
   click(number);
-  const item = await waitFor(() => findCallItem(doc), 1500);
+  const item = await waitFor(() => findCallItem(doc, prefer), 1500);
   if (item) {
     click(item);
     return "tips";

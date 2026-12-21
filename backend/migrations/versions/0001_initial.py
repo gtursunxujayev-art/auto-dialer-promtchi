@@ -113,6 +113,7 @@ def upgrade() -> None:
         sa.Column("user_ids", postgresql.JSONB(astext_type=sa.Text()), nullable=False),
         sa.Column("order", sa.String(length=10), nullable=False),
         sa.Column("ring_seconds", sa.Integer(), nullable=False),
+        sa.Column("phone_system", sa.String(length=40), nullable=False),
         sa.Column("updated_at", sa.DateTime(timezone=True), nullable=True),
         sa.PrimaryKeyConstraint("account_id"),
     )

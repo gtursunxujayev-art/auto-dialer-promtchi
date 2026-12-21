@@ -46,6 +46,7 @@ const SETTINGS: DialSettings = {
   user_ids: [],
   order: "new",
   ring_seconds: 45,
+  phone_system: "",
 };
 
 const STATS: Stats = {
