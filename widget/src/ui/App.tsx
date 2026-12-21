@@ -1,27 +1,15 @@
 import { useEffect, useState } from "preact/hooks";
-import { ApiError, type Api, type Discount, type LogItem, type Meta, type Rule, type RuleBody } from "../lib/api";
+import { ApiError, type Api, type Discount, type Meta } from "../lib/api";
+import type { Dialer } from "../lib/dialer";
+import { fmtDate } from "../lib/format";
 import { getLang, setLang, t, type Lang, type TextKey } from "../lib/i18n";
+import { CallTab } from "./CallTab";
 import { priceText } from "./Notice";
 import { PrivateConnect } from "./PrivateConnect";
-import { bodyOf, defaultRule, RuleEditor } from "./RuleEditor";
-import { ReportTab } from "./ReportTab";
-import { ScheduleTab } from "./ScheduleTab";
+import { SettingsTab } from "./SettingsTab";
+import { StatsTab } from "./StatsTab";
 
-type Tab = "rules" | "schedule" | "log" | "stats";
-type Editing = { id: number | null; body: RuleBody } | null;
-
-function fmtDate(iso: string | null): string {
-  if (!iso) return "";
-  const d = new Date(iso);
-  if (Number.isNaN(d.getTime())) return "";
-  const p = (n: number) => String(n).padStart(2, "0");
-  return `${p(d.getDate())}.${p(d.getMonth() + 1)}.${d.getFullYear()} ${p(d.getHours())}:${p(d.getMinutes())}`;
-}
-
-function userName(meta: Meta, id: number | null): string {
-  if (!id) return "—";
-  return meta.users.find((u) => u.id === id)?.name ?? `#${id}`;
-}
+type Tab = "call" | "stats" | "settings";
 
 function payUrl(meta: Meta, months?: number): string {
   const url = meta.pay_url[getLang()] ?? meta.pay_url.ru;
@@ -126,17 +114,14 @@ export function BillingBanner({ meta, api, onChanged }: { meta: Meta; api: Api; 
   if (!b.active)
     return (
       <div class="ld-banner ld-banner--warn" role="alert">
-        <span>{t(b.status === "trial_limit" ? "billing.trial_limit" : "billing.inactive", { n: b.trial_limit ?? 0 })}</span>
+        <span>{t("billing.inactive")}</span>
         {pay()}
       </div>
     );
   if (b.status === "trial")
     return (
       <div class="ld-banner">
-        <span>
-          {t("billing.trial", { date: fmtDate(b.trial_until) })}
-          {b.trial_limit ? " " + t("billing.trial_used", { used: b.trial_used ?? 0, n: b.trial_limit }) : ""}
-        </span>
+        <span>{t("billing.trial", { date: fmtDate(b.trial_until) })}</span>
         {pay()}
       </div>
     );
@@ -157,208 +142,6 @@ export function BillingBanner({ meta, api, onChanged }: { meta: Meta; api: Api; 
   return null;
 }
 
-function RulesTab({ api, meta, onChanged }: { api: Api; meta: Meta; onChanged: () => void }) {
-  const [rules, setRules] = useState<Rule[] | null>(null);
-  const [editing, setEditing] = useState<Editing>(null);
-  const [error, setError] = useState<string | null>(null);
-  const [confirming, setConfirming] = useState<number | null>(null);
-
-  const load = () =>
-    api
-      .rules()
-      .then(setRules)
-      .catch(() => setError(t("common.error")));
-  useEffect(() => {
-    void load();
-  }, []);
-
-  async function save(body: RuleBody) {
-    if (editing?.id) await api.updateRule(editing.id, body);
-    else await api.createRule(body);
-    setEditing(null);
-    await load();
-    onChanged();
-  }
-
-  async function toggleEnabled(rule: Rule) {
-    try {
-      await api.updateRule(rule.id, { ...bodyOf(rule), enabled: !rule.enabled });
-      await load();
-    } catch {
-      setError(t("common.error"));
-    }
-  }
-
-  // amoCRM's archive check rejects window.confirm, so the question is asked inside the card.
-  async function remove(rule: Rule) {
-    setConfirming(null);
-    try {
-      await api.deleteRule(rule.id);
-      await load();
-    } catch {
-      setError(t("common.error"));
-    }
-  }
-
-  async function move(index: number, delta: number) {
-    if (!rules) return;
-    const next = [...rules];
-    const [item] = next.splice(index, 1);
-    next.splice(index + delta, 0, item);
-    setRules(next);
-    try {
-      await api.reorder(next.map((r) => r.id));
-    } catch {
-      setError(t("common.error"));
-      await load();
-    }
-  }
-
-  if (editing)
-    return (
-      <RuleEditor
-        meta={meta}
-        initial={editing.body}
-        isNew={editing.id === null}
-        loadQuality={editing.id !== null ? () => api.ruleQuality(editing.id as number) : undefined}
-        onSave={save}
-        onCancel={() => setEditing(null)}
-      />
-    );
-  if (rules === null) return <p class="ld-muted">{error ?? t("common.loading")}</p>;
-
-  return (
-    <div class="ld-stack">
-      {error && <p class="ld-error" role="alert">{error}</p>}
-      {!meta.is_admin && <p class="ld-muted">{t("common.admin_only")}</p>}
-      {meta.is_admin && (
-        <div>
-          <button class="ld-btn ld-btn--primary" data-action="add" onClick={() => setEditing({ id: null, body: defaultRule(meta) })}>
-            + {t("rules.add")}
-          </button>
-        </div>
-      )}
-      {rules.length === 0 && <p class="ld-empty">{t("rules.empty")}</p>}
-      {rules.length > 1 && <p class="ld-hint">{t("rules.order_hint")}</p>}
-      {rules.map((rule, index) => {
-        const pipeline = meta.pipelines.find((p) => p.id === rule.pipeline_id);
-        const stages = (pipeline?.statuses ?? []).filter((s) => rule.status_ids.includes(s.id)).map((s) => s.name);
-        return (
-          <div key={rule.id} class={`ld-card ld-rule${rule.enabled ? "" : " ld-rule--off"}`} data-rule={rule.id}>
-            <div class="ld-rule__head">
-              <b class="ld-rule__name">{rule.name}</b>
-              <span class={`ld-chip${rule.enabled ? " ld-chip--on" : ""}`}>
-                {t(rule.enabled ? "rules.enabled" : "rules.disabled")}
-              </span>
-              <span class="ld-chip">{t(`rule.mode.${rule.mode}` as TextKey)}</span>
-            </div>
-            <div class="ld-rule__body">
-              <div>
-                <span class="ld-muted">{t("rules.stages")}: </span>
-                {pipeline?.name ?? `#${rule.pipeline_id}`} → {stages.join(", ")}
-              </div>
-              <div>
-                <span class="ld-muted">{t("rules.managers")}: </span>
-                {rule.member_ids.map((id) => userName(meta, id)).join(", ")}
-              </div>
-              {rule.next_user_id && <div class="ld-muted">{t("rules.next", { name: userName(meta, rule.next_user_id) })}</div>}
-            </div>
-            {meta.is_admin && (
-              <div class="ld-actions">
-                <button class="ld-btn ld-btn--small" onClick={() => setEditing({ id: rule.id, body: bodyOf(rule) })}>
-                  {t("common.edit")}
-                </button>
-                <button class="ld-btn ld-btn--small" onClick={() => toggleEnabled(rule)}>
-                  {t(rule.enabled ? "rules.disabled" : "rules.enabled")}
-                </button>
-                <button class="ld-btn ld-btn--small" disabled={index === 0} onClick={() => move(index, -1)} aria-label="up">
-                  ↑
-                </button>
-                <button class="ld-btn ld-btn--small" disabled={index === rules.length - 1} onClick={() => move(index, 1)} aria-label="down">
-                  ↓
-                </button>
-                <button class="ld-btn ld-btn--small ld-btn--danger" onClick={() => setConfirming(rule.id)}>
-                  {t("common.delete")}
-                </button>
-              </div>
-            )}
-            {meta.is_admin && confirming === rule.id && (
-              <div class="ld-actions" role="alert" data-confirm={rule.id}>
-                <span>{t("rules.confirm_delete", { name: rule.name })}</span>
-                <button class="ld-btn ld-btn--small ld-btn--danger" data-action="confirm-delete" onClick={() => remove(rule)}>
-                  {t("common.yes")}
-                </button>
-                <button class="ld-btn ld-btn--small" onClick={() => setConfirming(null)}>
-                  {t("common.no")}
-                </button>
-              </div>
-            )}
-          </div>
-        );
-      })}
-    </div>
-  );
-}
-
-function reasonText(item: LogItem): string {
-  if (!item.reason) return "";
-  if (item.reason === "partial") return t("log.reason.partial", { details: item.details ?? "" });
-  const key = `log.reason.${item.reason}` as TextKey;
-  const text = t(key);
-  return text === key ? item.reason : text;
-}
-
-function LogTab({ api, meta }: { api: Api; meta: Meta }) {
-  const [items, setItems] = useState<LogItem[] | null>(null);
-  const [error, setError] = useState(false);
-  useEffect(() => {
-    api.log().then(setItems, () => setError(true));
-  }, []);
-  if (error) return <p class="ld-error">{t("common.error")}</p>;
-  if (items === null) return <p class="ld-muted">{t("common.loading")}</p>;
-  if (!items.length) return <p class="ld-empty">{t("log.empty")}</p>;
-  const host = `https://${meta.subdomain}.amocrm.ru`;
-  return (
-    <table class="ld-table">
-      <thead>
-        <tr>
-          <th>{t("log.time")}</th>
-          <th>{t("log.lead")}</th>
-          <th>{t("log.rule")}</th>
-          <th>{t("log.manager")}</th>
-          <th>{t("log.result")}</th>
-        </tr>
-      </thead>
-      <tbody>
-        {items.map((item) => {
-          const extras = [
-            item.contacts || item.companies ? t("log.extra", { contacts: item.contacts, companies: item.companies }) : "",
-            item.task_created ? t("log.task") : "",
-            item.note_created ? t("log.note") : "",
-          ].filter(Boolean);
-          return (
-            <tr key={item.id}>
-              <td>{fmtDate(item.created_at)}</td>
-              <td>
-                <a href={`${host}/leads/detail/${item.lead_id}`} target="_blank" rel="noopener">
-                  #{item.lead_id}
-                </a>
-              </td>
-              <td>{item.rule_name ?? "—"}</td>
-              <td>{userName(meta, item.user_id)}</td>
-              <td>
-                <span class={`ld-status ld-status--${item.status}`}>{t(`log.status.${item.status}` as TextKey)}</span>
-                {reasonText(item) && <span class="ld-muted"> · {reasonText(item)}</span>}
-                {extras.length > 0 && <div class="ld-muted">{extras.join(", ")}</div>}
-              </td>
-            </tr>
-          );
-        })}
-      </tbody>
-    </table>
-  );
-}
-
 /** How this account is connected; an admin of a private one can enter new keys. */
 function Connection({ meta, onUpdate }: { meta: Meta; onUpdate: () => void }) {
   if (meta.connection !== "private") return null;
@@ -377,13 +160,13 @@ function Connection({ meta, onUpdate }: { meta: Meta; onUpdate: () => void }) {
   );
 }
 
-export function App({ api }: { api: Api }) {
+export function App({ api, dialer }: { api: Api; dialer: Dialer }) {
   const [meta, setMeta] = useState<Meta | null>(null);
   const [failed, setFailed] = useState(false);
   // The widget runs in a private integration this backend has no keys for yet.
   const [needsKeys, setNeedsKeys] = useState(false);
   const [editKeys, setEditKeys] = useState(false);
-  const [tab, setTab] = useState<Tab>("rules");
+  const [tab, setTab] = useState<Tab>("call");
   const [lang, setLangState] = useState<Lang>(getLang());
 
   const loadMeta = () =>
@@ -449,7 +232,7 @@ export function App({ api }: { api: Api }) {
           <PriceBanner meta={meta} />
           <DiscountBanner meta={meta} />
           <nav class="ld-tabs">
-            {(["rules", "schedule", "log", "stats"] as const).map((name) => (
+            {(["call", "stats", "settings"] as const).map((name) => (
               <button
                 key={name}
                 type="button"
@@ -461,10 +244,9 @@ export function App({ api }: { api: Api }) {
               </button>
             ))}
           </nav>
-          {tab === "rules" && <RulesTab api={api} meta={meta} onChanged={loadMeta} />}
-          {tab === "schedule" && <ScheduleTab api={api} meta={meta} />}
-          {tab === "log" && <LogTab api={api} meta={meta} />}
-          {tab === "stats" && <ReportTab api={api} meta={meta} />}
+          {tab === "call" && <CallTab api={api} meta={meta} dialer={dialer} />}
+          {tab === "stats" && <StatsTab api={api} meta={meta} />}
+          {tab === "settings" && <SettingsTab api={api} meta={meta} />}
         </>
       )}
     </div>

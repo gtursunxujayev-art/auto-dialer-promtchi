@@ -86,165 +86,92 @@ export interface Meta {
   user_id: number;
   users: User[];
   pipelines: Pipeline[];
-  task_types: { id: number; name: string }[];
   billing: Billing;
   pay_url: { uz: string; ru: string; en?: string };
-  webhook_error: string | null;
   connection?: "public" | "private";
   reconnect?: boolean;
-  /** Lead fields for rule conditions (an older server sends none). */
-  lead_fields?: LeadField[];
 }
-export interface RuleBody {
-  name: string;
-  enabled: boolean;
-  pipeline_id: number;
-  status_ids: number[];
-  on_create: boolean;
-  on_move: boolean;
-  mode: "round_robin" | "workload" | "quality" | "share";
-  member_ids: number[];
-  workload_scope: "pipeline" | "all";
-  skip_if_member: boolean;
-  skip_idle: boolean;
-  idle_minutes: number;
-  reassign_contacts: boolean;
-  reassign_companies: boolean;
-  task_enabled: boolean;
-  task_text: string;
-  task_type_id: number;
-  task_due_minutes: number;
-  note_enabled: boolean;
-  note_text: string;
-  /** Only reps with Kommo/amoCRM open who did not switch themselves off. */
-  only_online: boolean;
-  /** off | all (shown to every rep, first to accept) | one (one rep at a time, passed on). */
-  accept_mode: "off" | "all" | "one";
-  accept_seconds: number;
-  accept_rounds: number;
-  accept_fallback: "queue" | "user" | "keep";
-  accept_fallback_user_id: number | null;
-  /** Only reps on shift now (the Schedule tab). */
-  use_schedule: boolean;
-  max_open_leads: number | null;
-  max_open_tasks: number | null;
-  /** Weekdays 1 (Monday) .. 7; empty = every day. */
-  active_days: number[];
-  active_from: string | null;
-  active_to: string | null;
-  /** mode "share": percent per rep id. */
-  shares: Record<string, number>;
-  reset_days: number | null;
-  /** A repeat client goes to the rep who owns its contact (else company), when free. */
-  owner_first: boolean;
-  /** All must hold: tag has/not_has, price gte/lte, cf:<id> equals/not_equals/contains/filled/empty. */
-  conditions: Condition[];
-  /** After the lead is given, move it to this stage. */
-  move_pipeline_id: number | null;
-  move_status_id: number | null;
+export interface DialSettings {
+  timezone: string;
+  /** Weekdays 1 (Monday) .. 7. */
+  call_days: number[];
+  call_from: string;
+  call_to: string;
+  max_attempts: number;
+  retry_minutes: number;
+  no_answer_pipeline_id: number | null;
+  no_answer_status_id: number | null;
+  no_answer_note: boolean;
+  answered_pipeline_id: number | null;
+  answered_status_id: number | null;
+  /** own: managers call only their own leads; all: any lead in the stages they pick. */
+  scope: "own" | "all";
+  take_over: boolean;
+  /** Who may start calling (empty: everyone). */
+  user_ids: number[];
+  order: "new" | "old";
+  ring_seconds: number;
+  /** The phone system to press when a number offers several (UTeL, onlinePBX ...); "" = the first. */
+  phone_system: string;
 }
-export interface Condition {
-  field: string;
-  op: string;
-  value: string;
-}
-export interface LeadField {
+/** [pipeline id, status id] */
+export type Stage = [number, number];
+export interface Run {
   id: number;
-  name: string;
-  type: string;
-  code?: string | null;
-  enums: { id: number; value: string }[];
-}
-export interface RepReport {
   user_id: number;
-  assigned: number;
-  accepted: number;
-  client_owner: number;
-  offers: number;
-  missed: number;
-  declined: number;
-  avg_accept_seconds: number | null;
-  share: number;
+  stages: Stage[];
+  scope: "own" | "all";
+  paused: boolean;
+  started_at: string;
+  ended_at: string | null;
 }
-export interface Report {
-  days: number;
-  from: string;
-  timezone: string;
-  totals: { assigned: number; skipped: number; failed: number; waiting: number };
-  reps: RepReport[];
-  rules: { rule_id: number | null; rule_name: string | null; assigned: number; skipped: number; failed: number }[];
-  per_day: { date: string; assigned: number }[];
-}
-/** ["09:00", "18:00"] */
-export type Hours = [string, string];
-export interface RepSchedule {
-  kind: "week" | "shift";
-  week?: Record<string, Hours[]>;
-  shift?: { start: string; on: number; off: number; hours: Hours[] };
-  /** Single dates (YYYY-MM-DD): [] = day off, or other hours. */
-  days?: Record<string, Hours[]>;
-}
-export interface Schedules {
-  timezone: string;
-  schedules: Record<string, RepSchedule>;
-}
-/** A lead waiting for this rep's accept. */
-export interface Offer {
+export type CallResult = "pending" | "answered" | "no_answer" | "busy" | "failed" | "no_phone" | "unknown";
+export interface Call {
   id: number;
   lead_id: number;
-  lead_name: string;
-  price: number | null;
-  rule_name: string;
-  expires_at: string;
-  seconds_left: number;
+  contact_id: number | null;
+  phone_tail: string;
+  attempt: number;
+  started_at: string;
+  finished_at: string | null;
+  result: CallResult;
+  result_source: "note" | "manual" | "timeout" | "check" | null;
+  duration_s: number;
+  action: string | null;
+  how?: string | null;
+  user_id?: number;
 }
-export interface Pulse {
-  offers: Offer[];
-  away: boolean;
-  /** Show the rep's own "taking leads" switch (a rule they are in needs it). */
-  switch: boolean;
-  poll_seconds: number;
+export interface NextLead {
+  lead: { id: number; name: string; price: number | null; pipeline_id: number; status_id: number; responsible_user_id: number };
+  contact: { id: number; name: string };
+  phones: string[];
+  attempt: number;
+  max_attempts: number;
 }
-export interface RepQuality {
+export interface Waiting {
+  wait: "paused" | "hours" | "retry" | "empty" | "skipped";
+  opens_at?: string | null;
+  next_at?: string;
+}
+export type Next = NextLead | Waiting;
+export interface UserStats {
   user_id: number;
+  runs: number;
+  minutes: number;
   calls: number;
-  talk_minutes: number;
-  tasks_done: number;
-  overdue: number;
-  new_leads: number;
-  fast_share: number | null;
-  score: number;
-  weight: number;
-  given_24h: number;
-}
-export interface RuleQuality {
-  known: boolean;
-  window_days: number;
-  reps: RepQuality[];
-}
-export interface Rule extends RuleBody {
-  id: number;
-  position: number;
-  last_user_id: number | null;
-  next_user_id: number | null;
-}
-export interface LogItem {
-  id: number;
-  created_at: string;
-  lead_id: number;
-  rule_name: string | null;
-  user_id: number | null;
-  status: "assigned" | "skipped" | "failed";
-  reason: string | null;
-  contacts: number;
-  companies: number;
-  task_created: boolean;
-  note_created: boolean;
-  details: string | null;
+  answered: number;
+  not_answered: number;
+  talk_s: number;
+  given_up: number;
+  no_phone: number;
+  last_run_at: string | null;
 }
 export interface Stats {
-  today: Record<string, number>;
-  week: Record<string, number>;
+  users: UserStats[];
+  total: { runs: number; minutes: number; calls: number; answered: number; not_answered: number; talk_s: number; given_up: number };
+  since: string;
+  days: number;
+  all: boolean;
 }
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -279,21 +206,25 @@ export function createApi(ajax: AuthorizedAjax, base: string) {
     notice: () => call<Notice>("GET", "/notice"),
     cancelBilling: () => call<{ billing: Billing }>("POST", "/billing/cancel"),
     connectPrivate: (keys: PrivateKeys) => call<{ ok: boolean; subdomain: string }>("POST", "/private/connect", keys),
-    rules: async () => (await call<{ rules: Rule[] }>("GET", "/rules")).rules,
-    createRule: (body: RuleBody) => call<Rule>("POST", "/rules", body),
-    updateRule: (id: number, body: RuleBody) => call<Rule>("PUT", `/rules/${id}`, body),
-    deleteRule: (id: number) => call<{ ok: boolean }>("DELETE", `/rules/${id}`),
-    reorder: (ruleIds: number[]) => call<{ ok: boolean }>("PUT", "/rules-order", { rule_ids: ruleIds }),
-    log: async (limit = 100) => (await call<{ items: LogItem[] }>("GET", `/log?limit=${limit}`)).items,
-    stats: () => call<Stats>("GET", "/stats"),
-    report: (days: number) => call<Report>("GET", `/report?days=${days}`),
-    ruleQuality: (id: number) => call<RuleQuality>("GET", `/rules/${id}/quality`),
-    schedules: () => call<Schedules>("GET", "/schedules"),
-    saveSchedules: (body: Schedules) => call<Schedules>("PUT", "/schedules", body),
-    pulse: () => call<Pulse>("POST", "/pulse", {}),
-    setAway: (away: boolean) => call<{ away: boolean }>("POST", "/presence", { away }),
-    acceptOffer: (id: number) => call<{ ok: boolean; result: string; lead_id: number }>("POST", `/offers/${id}/accept`, {}),
-    declineOffer: (id: number) => call<{ ok: boolean; result: string }>("POST", `/offers/${id}/decline`, {}),
+    settings: () => call<{ settings: DialSettings; can_dial: boolean }>("GET", "/settings"),
+    saveSettings: (body: DialSettings) => call<{ settings: DialSettings }>("PUT", "/settings", body),
+    current: () => call<{ session: Run | null; call: Call | null }>("GET", "/dial/current"),
+    start: (stages: Stage[], scope: "own" | "all") =>
+      call<{ session: Run }>("POST", "/dial/sessions", { stages, scope }),
+    ping: (runId: number, paused?: boolean) =>
+      call<{ session: Run }>("POST", `/dial/sessions/${runId}/ping`, paused === undefined ? {} : { paused }),
+    stop: (runId: number) => call<{ ok: boolean }>("POST", `/dial/sessions/${runId}/stop`, {}),
+    next: (runId: number) => call<Next>("POST", `/dial/sessions/${runId}/next`, {}),
+    skip: (runId: number, leadId: number) => call<{ ok: boolean }>("POST", `/dial/sessions/${runId}/skip`, { lead_id: leadId }),
+    startCall: (body: { session_id: number; lead_id: number; contact_id: number | null; phone: string }) =>
+      call<{ call: Call }>("POST", "/dial/calls", body),
+    checkCall: (id: number, lang: string) => call<{ call: Call }>("GET", `/dial/calls/${id}?lang=${lang}`),
+    setHow: (id: number, how: string) => call<{ ok: boolean }>("POST", `/dial/calls/${id}/how`, { how }),
+    setResult: (id: number, result: "answered" | "no_answer" | "busy" | "failed", lang: string) =>
+      call<{ call: Call }>("POST", `/dial/calls/${id}/result`, { result, lang }),
+    stats: (days: number, userId?: number) =>
+      call<Stats>("GET", `/stats?days=${days}${userId ? `&user_id=${userId}` : ""}`),
+    calls: async (limit = 50) => (await call<{ calls: Call[] }>("GET", `/calls?limit=${limit}`)).calls,
   };
 }
 

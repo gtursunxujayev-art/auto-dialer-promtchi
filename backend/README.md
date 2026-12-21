@@ -1,3 +1,3 @@
 # autodial
 
-Backend of the Lead distribution (Lid taqsimlash) amoCRM widget. See the repository README.
+Backend of the Auto-dial (Avto qöngiroq) amoCRM widget. See the repository README.

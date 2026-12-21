@@ -1,9 +1,9 @@
 import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/preact";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import type { Api, Meta, Rule, RuleBody } from "../src/lib/api";
+import type { Api, DialSettings, Meta, Stage, Stats } from "../src/lib/api";
+import { Dialer } from "../src/lib/dialer";
 import { setLang } from "../src/lib/i18n";
 import { App } from "../src/ui/App";
-import { validate } from "../src/ui/RuleEditor";
 
 const META: Meta = {
   subdomain: "acme",
@@ -25,106 +25,135 @@ const META: Meta = {
       ],
     },
   ],
-  task_types: [{ id: 1, name: "Qöngiroq" }],
-  billing: { enabled: true, active: false, status: "expired", paid_until: null, trial_until: null },
-  pay_url: { uz: "https://widget.promtchi.uz/widgets/lead-distribution/", ru: "https://widget.promtchi.uz/ru/widgets/lead-distribution/" },
-  webhook_error: null,
+  billing: { enabled: true, active: true, status: "trial", paid_until: null, trial_until: "2026-12-28T12:00:00+00:00" },
+  pay_url: { uz: "https://widget.promtchi.uz/widgets/auto-dial/", ru: "https://widget.promtchi.uz/ru/widgets/auto-dial/" },
 };
 
-function fakeApi(rules: Rule[] = []) {
-  const created: RuleBody[] = [];
+const SETTINGS: DialSettings = {
+  timezone: "Asia/Tashkent",
+  call_days: [1, 2, 3, 4, 5, 6, 7],
+  call_from: "09:00",
+  call_to: "18:00",
+  max_attempts: 3,
+  retry_minutes: 60,
+  no_answer_pipeline_id: null,
+  no_answer_status_id: null,
+  no_answer_note: true,
+  answered_pipeline_id: null,
+  answered_status_id: null,
+  scope: "own",
+  take_over: true,
+  user_ids: [],
+  order: "new",
+  ring_seconds: 45,
+  phone_system: "",
+};
+
+const STATS: Stats = {
+  users: [
+    { user_id: 11, runs: 2, minutes: 40, calls: 12, answered: 5, not_answered: 7, talk_s: 600, given_up: 2, no_phone: 1, last_run_at: null },
+    { user_id: 12, runs: 1, minutes: 15, calls: 6, answered: 1, not_answered: 5, talk_s: 60, given_up: 0, no_phone: 0, last_run_at: null },
+  ],
+  total: { runs: 3, minutes: 55, calls: 18, answered: 6, not_answered: 12, talk_s: 660, given_up: 2 },
+  since: "2026-12-14T00:00:00+00:00",
+  days: 7,
+  all: true,
+};
+
+function fakeApi(meta: Meta = META, can_dial = true) {
+  const saved: DialSettings[] = [];
+  const started: { stages: Stage[]; scope: string }[] = [];
   const api = {
-    meta: vi.fn(async () => META),
-    rules: vi.fn(async () => rules),
-    createRule: vi.fn(async (body: RuleBody) => {
-      created.push(body);
-      const rule = { ...body, id: 1, position: 1, last_user_id: null, next_user_id: body.member_ids[0] };
-      rules.push(rule);
-      return rule;
+    meta: vi.fn(async () => meta),
+    settings: vi.fn(async () => ({ settings: { ...SETTINGS }, can_dial })),
+    saveSettings: vi.fn(async (body: DialSettings) => {
+      saved.push(body);
+      return { settings: body };
     }),
-    updateRule: vi.fn(),
-    deleteRule: vi.fn(),
-    reorder: vi.fn(),
-    log: vi.fn(async () => []),
-    stats: vi.fn(async () => ({ today: {}, week: {} })),
+    current: vi.fn(async () => ({ session: null, call: null })),
+    start: vi.fn(async (stages: Stage[], scope: "own" | "all") => {
+      started.push({ stages, scope });
+      return { session: { id: 5, user_id: 11, stages, scope, paused: false, started_at: "", ended_at: null } };
+    }),
+    next: vi.fn(async () => ({ wait: "empty" })),
+    ping: vi.fn(),
+    stop: vi.fn(async () => ({ ok: true })),
+    stats: vi.fn(async () => STATS),
+    calls: vi.fn(async () => []),
   } as unknown as Api;
-  return { api, created };
+  return { api, saved, started };
 }
 
-beforeEach(() => setLang("uz"));
+beforeEach(() => {
+  setLang("uz");
+  localStorage.clear();
+  sessionStorage.clear();
+});
 afterEach(cleanup);
 
 describe("App", () => {
-  it("shows the unpaid banner with the payment link", async () => {
+  it("shows the trial banner with the payment link", async () => {
     const { api } = fakeApi();
-    render(<App api={api} />);
+    render(<App api={api} dialer={new Dialer(api)} />);
     const link = await screen.findByText("Obunani rasmiylaştiriş");
     expect(link.getAttribute("href")).toBe(META.pay_url.uz);
-    expect(screen.getByRole("alert").textContent).toContain("Obuna faol emas");
   });
 
-  it("says when the trial lead cap is used up", async () => {
+  it("starts calling the picked open stages", async () => {
+    const { api, started } = fakeApi();
+    const dialer = new Dialer(api);
+    const { container } = render(<App api={api} dialer={dialer} />);
+    await screen.findByText("Qöngiroqlarni boşlaş");
+    // Closed stages are not offered.
+    expect(container.querySelector('[data-stage="100:142"]')).toBeNull();
+    fireEvent.click(container.querySelector('[data-action="start"]')!);
+    expect(await screen.findByText("Kamida bitta bosqiçni tanlang.")).toBeTruthy();
+    fireEvent.click(container.querySelector('[data-stage="100:1002"] input')!);
+    fireEvent.click(container.querySelector('[data-action="start"]')!);
+    await waitFor(() => expect(started).toEqual([{ stages: [[100, 1002]], scope: "own" }]));
+    expect(await screen.findByText(/Qöngiroqlar ketmoqda/)).toBeTruthy();
+    // The picked stages are remembered for next time.
+    expect(JSON.parse(localStorage.getItem("promtchi-autodial-stages")!)).toEqual([[100, 1002]]);
+    dialer.stop();
+  });
+
+  it("tells a user the admin did not let them call", async () => {
+    const { api } = fakeApi({ ...META, is_admin: false, user_id: 12 }, false);
+    render(<App api={api} dialer={new Dialer(api)} />);
+    expect(await screen.findByText("Administrator sizga avto qöngiroqni yoqmagan.")).toBeTruthy();
+  });
+
+  it("shows everyone's numbers to the admin", async () => {
     const { api } = fakeApi();
-    const billing = { ...META.billing, status: "trial_limit", trial_used: 100, trial_limit: 100 };
-    (api.meta as ReturnType<typeof vi.fn>).mockResolvedValue({ ...META, billing });
-    render(<App api={api} />);
-    expect((await screen.findByRole("alert")).textContent).toContain("100 ta lid taqsimlandi");
+    const { container } = render(<App api={api} dialer={new Dialer(api)} />);
+    fireEvent.click(await screen.findByText("Statistika"));
+    expect(await screen.findByText("Bekzod")).toBeTruthy();
+    expect(container.querySelector("[data-total]")?.textContent).toContain("18");
+    expect(api.stats).toHaveBeenCalledWith(1, undefined);
   });
 
-  it("creates a round-robin rule with managers and stages", async () => {
-    const { api, created } = fakeApi();
-    const { container } = render(<App api={api} />);
-    fireEvent.click(await screen.findByText("+ Yangi qoida"));
-    // Inactive users are not offered.
-    expect(container.querySelector('[data-user="14"]')).toBeNull();
-    fireEvent.click(container.querySelector('[data-user="11"]')!);
-    fireEvent.click(container.querySelector('[data-user="12"]')!);
-    fireEvent.click(container.querySelector('[data-status="1002"]')!);
-    fireEvent.click(container.querySelector('input[name="task_enabled"]')!);
-    fireEvent.submit(container.querySelector("form")!);
-    await waitFor(() => expect(created).toHaveLength(1));
-    expect(created[0]).toMatchObject({
-      pipeline_id: 100,
-      status_ids: [1001, 1002],
-      member_ids: [11, 12],
-      mode: "round_robin",
-      task_enabled: true,
-      reassign_contacts: true,
-      reassign_companies: true,
+  it("lets the admin save the calling rules", async () => {
+    const { api, saved } = fakeApi();
+    const { container } = render(<App api={api} dialer={new Dialer(api)} />);
+    fireEvent.click(await screen.findByText("Sozlamalar"));
+    const attempts = await waitFor(() => {
+      const el = container.querySelector('[data-field="max_attempts"]');
+      expect(el).not.toBeNull();
+      return el as HTMLInputElement;
     });
-    expect(await screen.findByText("Navbatdagi: Aziz")).toBeTruthy();
+    fireEvent.input(attempts, { target: { value: "5" } });
+    fireEvent.click(container.querySelector('[data-day="7"] input')!);
+    fireEvent.click(container.querySelector('[data-action="save"]')!);
+    await waitFor(() => expect(saved).toHaveLength(1));
+    expect(saved[0]).toMatchObject({ max_attempts: 5, call_days: [1, 2, 3, 4, 5, 6] });
+    expect(await screen.findByText("Saqlandi")).toBeTruthy();
   });
 
   it("switches to Russian", async () => {
     const { api } = fakeApi();
-    render(<App api={api} />);
-    await screen.findByText("Lid taqsimlaş");
+    render(<App api={api} dialer={new Dialer(api)} />);
+    await screen.findByText("Avto qöngiroq");
     fireEvent.click(screen.getByText("RU"));
-    expect(await screen.findByText("Распределение лидов")).toBeTruthy();
-  });
-
-  it("validates a rule before saving", () => {
-    const body = {
-      name: "x", enabled: true, pipeline_id: 100, status_ids: [1001], on_create: true, on_move: false,
-      mode: "round_robin", member_ids: [], workload_scope: "pipeline", skip_if_member: false, skip_idle: false, idle_minutes: 60,
-      reassign_contacts: true, reassign_companies: true, task_enabled: false, task_text: "",
-      task_type_id: 1, task_due_minutes: 60, note_enabled: false, note_text: "",
-      only_online: false, accept_mode: "off", accept_seconds: 60, accept_rounds: 3, accept_fallback: "queue",
-      accept_fallback_user_id: null, use_schedule: false, max_open_leads: null, max_open_tasks: null,
-      active_days: [], active_from: null, active_to: null, shares: {}, reset_days: null,
-      owner_first: false, conditions: [], move_pipeline_id: null, move_status_id: null,
-    } as RuleBody;
-    expect(validate(body)).toBe("rule.errors.managers");
-    expect(validate({ ...body, member_ids: [11], accept_mode: "one", accept_fallback: "user" })).toBe("rule.errors.fallback_user");
-    expect(validate({ ...body, member_ids: [11], on_create: false })).toBe("rule.errors.when");
-    expect(validate({ ...body, member_ids: [11] })).toBeNull();
-    expect(validate({ ...body, member_ids: [11], mode: "share" })).toBe("rule.errors.shares");
-    expect(validate({ ...body, member_ids: [11], mode: "share", shares: { "11": 60 } })).toBeNull();
-    expect(validate({ ...body, member_ids: [11], active_from: "09:00" })).toBe("rule.errors.hours");
-    const ok = { ...body, member_ids: [11] };
-    expect(validate({ ...ok, conditions: [{ field: "tag", op: "has", value: "" }] })).toBe("rule.errors.conditions");
-    expect(validate({ ...ok, conditions: [{ field: "cf:501", op: "filled", value: "" }] })).toBeNull();
-    expect(validate({ ...ok, move_pipeline_id: 100, move_status_id: 1001 })).toBe("rule.errors.move");
-    expect(validate({ ...ok, move_pipeline_id: 100, move_status_id: 1002 })).toBeNull();
+    expect(await screen.findByText("Автообзвон")).toBeTruthy();
   });
 });

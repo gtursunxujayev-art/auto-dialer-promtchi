@@ -5,7 +5,7 @@ build-backend = "hatchling.build"
 [project]
 name = "autodial"
 version = "0.1.0"
-description = "amoCRM lead distribution service (lid taqsimlash)"
+description = "amoCRM auto-dial service (avto qöngiroq)"
 requires-python = ">=3.12"
 dependencies = [
   "fastapi>=0.115,<1",

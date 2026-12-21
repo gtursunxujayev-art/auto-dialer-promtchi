@@ -51,7 +51,7 @@ def upgrade() -> None:
         sa.Column("user_id", sa.BigInteger(), nullable=False),
         sa.Column("lead_id", sa.BigInteger(), nullable=False),
         sa.Column("contact_id", sa.BigInteger(), nullable=True),
-        sa.Column("phone_tail", sa.String(length=8), nullable=False),
+        sa.Column("phone_tail", sa.String(length=12), nullable=False),
         sa.Column("attempt", sa.Integer(), nullable=False),
         sa.Column("started_at", sa.DateTime(timezone=True), nullable=False),
         sa.Column("finished_at", sa.DateTime(timezone=True), nullable=True),
@@ -61,6 +61,7 @@ def upgrade() -> None:
         sa.Column("note_id", sa.BigInteger(), nullable=True),
         sa.Column("checked_at", sa.DateTime(timezone=True), nullable=True),
         sa.Column("action", sa.String(length=20), nullable=True),
+        sa.Column("how", sa.String(length=20), nullable=True),
         sa.PrimaryKeyConstraint("id"),
     )
     op.create_index("ix_calls_account_started", "calls", ["account_id", "started_at"], unique=False)
@@ -112,6 +113,7 @@ def upgrade() -> None:
         sa.Column("user_ids", postgresql.JSONB(astext_type=sa.Text()), nullable=False),
         sa.Column("order", sa.String(length=10), nullable=False),
         sa.Column("ring_seconds", sa.Integer(), nullable=False),
+        sa.Column("phone_system", sa.String(length=40), nullable=False),
         sa.Column("updated_at", sa.DateTime(timezone=True), nullable=True),
         sa.PrimaryKeyConstraint("account_id"),
     )

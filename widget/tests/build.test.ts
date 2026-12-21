@@ -8,21 +8,21 @@ const OUT = mkdtempSync(join(tmpdir(), "autodial-build-"));
 afterAll(() => rmSync(OUT, { recursive: true, force: true }));
 
 function run(script: string, extra: Record<string, string> = {}) {
-  const env: NodeJS.ProcessEnv = { ...process.env, LEAD_OUT_DIR: OUT, NODE_ENV: "development" };
-  delete env.LEAD_API_BASE;
+  const env: NodeJS.ProcessEnv = { ...process.env, DIAL_OUT_DIR: OUT, NODE_ENV: "development" };
+  delete env.DIAL_API_BASE;
   Object.assign(env, extra);
   return spawnSync("node", [script], { env, encoding: "utf8" });
 }
 
 describe("build", () => {
   it("makes an AMD script with the API base and the styles inside", () => {
-    expect(run("scripts/build.mjs", { LEAD_API_BASE: "https://lead.example.com/" }).status).toBe(0);
+    expect(run("scripts/build.mjs", { DIAL_API_BASE: "https://dial.example.com/" }).status).toBe(0);
     const script = readFileSync(join(OUT, "build/script.js"), "utf8");
     expect(script.startsWith('define(["jquery"]')).toBe(true);
-    expect(script).toContain("https://lead.example.com");
+    expect(script).toContain("https://dial.example.com");
     expect(script).not.toContain("__API_BASE_URL__");
     expect(script).toContain(".ld-root");
-    expect(script).toContain("Lid taqsimlaş");
+    expect(script).toContain("Avto qöngiroq");
     expect(script).not.toMatch(/\\u04[0-9a-fA-F]{2}/);
     // amoCRM's archive check rejects the browser's own dialogs ("Unexpected confirm").
     expect(script).not.toMatch(/\b(confirm|alert|prompt)\s*\(/);
@@ -46,16 +46,16 @@ describe("build", () => {
     expect(offenders).toEqual([]);
   });
 
-  it("refuses a production build without LEAD_API_BASE", () => {
+  it("refuses a production build without DIAL_API_BASE", () => {
     expect(run("scripts/build.mjs", { NODE_ENV: "production" }).status).not.toBe(0);
   });
 
   it("packages the manifest, with or without the left menu", () => {
-    expect(run("scripts/build.mjs", { LEAD_API_BASE: "https://x.test" }).status).toBe(0);
+    expect(run("scripts/build.mjs", { DIAL_API_BASE: "https://x.test" }).status).toBe(0);
     expect(run("scripts/package.mjs").status).toBe(0);
     const manifest = JSON.parse(readFileSync(join(OUT, "dist/manifest.json"), "utf8"));
     expect(manifest.left_menu.autodial).toBeTruthy();
-    expect(run("scripts/package.mjs", { LEAD_LEFT_MENU: "0" }).status).toBe(0);
+    expect(run("scripts/package.mjs", { DIAL_LEFT_MENU: "0" }).status).toBe(0);
     const bare = JSON.parse(readFileSync(join(OUT, "dist/manifest.json"), "utf8"));
     expect(bare.left_menu).toBeUndefined();
     expect(bare.locations).not.toContain("widget_page");

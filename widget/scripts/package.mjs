@@ -8,7 +8,7 @@ const root = resolve(import.meta.dirname, "..");
 const out = outDir(root);
 const dist = resolve(out, "dist");
 
-/** manifest.json as packaged: without the left-menu icon (and its widget_page location) when LEAD_LEFT_MENU=0. */
+/** manifest.json as packaged: without the left-menu icon (and its widget_page location) when DIAL_LEFT_MENU=0. */
 async function manifest() {
   const data = JSON.parse(await readFile(resolve(root, "manifest.json"), "utf8"));
   if (!leftMenuEnabled()) {

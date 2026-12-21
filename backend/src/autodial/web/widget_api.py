@@ -173,6 +173,7 @@ class SettingsIn(BaseModel):
     user_ids: list[int] = Field(default_factory=list, max_length=500)
     order: Literal["new", "old"] = "new"
     ring_seconds: int = Field(default=45, ge=15, le=300)
+    phone_system: str = Field(default="", max_length=40)
 
     @field_validator("call_days")
     @classmethod
@@ -332,6 +333,21 @@ async def next_lead(request: Request, run_id: int, user: CurrentUser) -> dict[st
         raise _fail(exc) from None
 
 
+class SkipIn(BaseModel):
+    lead_id: int = Field(gt=0)
+
+
+@router.post("/dial/sessions/{run_id}/skip")
+async def skip_lead(
+    request: Request, run_id: int, body: SkipIn, user: CurrentUser
+) -> dict[str, Any]:
+    try:
+        await dialing.skip_lead(_deps(request), user.account_id, user.user_id, run_id, body.lead_id)
+    except dialing.DialError as exc:
+        raise _fail(exc) from None
+    return {"ok": True}
+
+
 class CallIn(BaseModel):
     session_id: int = Field(gt=0)
     lead_id: int = Field(gt=0)
@@ -359,15 +375,29 @@ async def start_call(request: Request, body: CallIn, user: CurrentUser) -> dict[
 
 @router.get("/dial/calls/{call_id}")
 async def get_call(
-    request: Request, call_id: int, user: CurrentUser, phone: str = "", lang: Lang = "uz"
+    request: Request, call_id: int, user: CurrentUser, lang: Lang = "uz"
 ) -> dict[str, Any]:
+    # No phone number in the address: addresses end up in logs.
     try:
         call = await dialing.check_call(
-            _deps(request), user.account_id, user.user_id, call_id, phone[:40] or None, lang
+            _deps(request), user.account_id, user.user_id, call_id, lang
         )
     except dialing.DialError as exc:
         raise _fail(exc) from None
     return {"call": dialing.call_out(call)}
+
+
+class HowIn(BaseModel):
+    how: str = Field(min_length=1, max_length=20, pattern=r"^[a-z_]+$")
+
+
+@router.post("/dial/calls/{call_id}/how")
+async def set_how(request: Request, call_id: int, body: HowIn, user: CurrentUser) -> dict[str, Any]:
+    try:
+        await dialing.set_how(_deps(request), user.account_id, user.user_id, call_id, body.how)
+    except dialing.DialError as exc:
+        raise _fail(exc) from None
+    return {"ok": True}
 
 
 class ResultIn(BaseModel):

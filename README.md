@@ -1,62 +1,58 @@
-# Lid taqsimlash: lead distribution for amoCRM
+# Avto qöngiroq: auto-dial for amoCRM and Kommo
 
-A promtchi widget that gives new and moved deals to managers automatically. It has a FastAPI
-backend (`backend/`), an amoCRM widget (`widget/`) and deploy files (`deploy/`, `Dockerfile`,
-`railway.json`). The layout follows `dublicate-control`. One deployment serves many amoCRM accounts,
-connected in either of two ways: the public amoМаркет integration (OAuth 2.0), or a private
-integration the client makes in their own account (keys typed into the widget, see below). Every
-rule, queue item, log line and subscription belongs to one account (one tenant).
+A promtchi widget that calls the leads of the stages a manager picks, one after another, through
+the phone system the account already has connected (Sipuni, UTeL, Zadarma, OnlinePBX ...).
+A customer who answers stays with the manager who talked to them; a lead that does not answer is
+called again later and, after the last try, moves to the "no answer" stage with a note.
 
-## What it does
+## How a call is made (phase 1: any phone system)
 
-- **Rules.** Each rule names a pipeline (voronka), one or more stages (bosqiç) and when it fires:
-  when a deal is created there, when a deal is moved there, or both. If several rules match, the
-  one higher in the list wins (the order is changed with the arrows).
-- **Round robin** (`round_robin`): one manager after another. The queue position is kept per rule
-  under a row lock, so two deals never get the same turn.
-- **By workload** (`workload`): the manager with the fewest open deals (every stage but won/lost)
-  in this pipeline or in all pipelines; a tie goes to the next one in the queue. Counts are read
-  from amoCRM (up to 5,000 deals), kept for two minutes and bumped after every assignment.
-- **Contacts and company** of the deal get the same responsible manager (each can be turned off).
-- **Follow-up task** for the new manager (type, deadline in minutes, text) and a **note** on the
-  deal. Texts take `{manager}`, `{lead_name}`, `{lead_id}` and `{rule}`.
-- Optional: leave the deal alone when its responsible is already one of the rule's managers.
-  Inactive amoCRM users are dropped from every queue.
-- **Log** (every assignment, skip and failure) and **stats** (deals per manager today / 7 days).
-- UI in Uzbek (new Latin alphabet) and Russian, switched in the widget header.
+1. The manager opens the widget, picks stages ("own leads" or, if the admin allows, all leads of
+   those stages) and presses **Start**. Any user the admin allows can start, not only admins.
+2. `POST /widget/api/dial/sessions/{id}/next` picks the next lead: in the picked stages, within
+   the account's calling hours (default 9:00 to 18:00, Uzbek law for advertising calls since
+   1 November 2026), not locked by another manager's run, not called within `retry_minutes`, and
+   with fewer than `max_attempts` tries. The lead is locked to this run for 10 minutes.
+3. The widget opens the lead card (amoCRM's router, else a page load that the panel picks up
+   again), clicks the phone number and the phone system's "call" item in the list that opens
+   (phone widgets register it with `self.add_action("phone", ...)`), or a `tel:`/`sip:` link. If
+   neither is found the manager clicks the number by hand (`how` = `manual`).
+4. The server reads the result from the call record the phone system writes in amoCRM: a
+   `call_out` note on the lead or its contact, after the call started, for the same number (last
+   9 digits). `call_status` 4 = answered; 1, 3, 6 = no answer; 7 = busy; 5 = wrong number; else
+   `duration` > 0 = answered. If nothing is written within `ring_seconds` the panel asks the
+   manager how the call ended.
+5. Answered: the lead stays done in this stage, optionally goes to the manager who talked
+   (`take_over`) and to the "answered" stage. Not answered: tried again after `retry_minutes`;
+   after `max_attempts` it moves to the "no answer" stage with a note.
 
-## How it works
+A run lives on the server (`dial_sessions`); the browser only drives it. One tab drives a run
+(lock in localStorage); a reload resumes the call being made (sessionStorage). Runs idle for 10
+minutes end; calls without a result after 30 minutes close as `unknown`.
 
-1. On start the backend reads the account (`/api/v4/account`, users, pipelines, task types), stores
-   it, and registers its amoCRM webhook (`add_lead`, `status_lead`) at
-   `${PUBLIC_BASE_URL}/hooks/amocrm/<key>`, where the key is derived from the integration secret
-   (amoCRM does not sign webhooks, so the secret address keeps forged calls out). The meta is
-   refreshed every 10 minutes.
-2. The webhook only queues the deal (`lead_events`) and answers at once. A burst for the same deal
-   and stage is queued once.
-3. The worker takes the queue with `SKIP LOCKED`. It reads the deal again and drops the event when
-   the deal has moved on, finds the rule, picks the manager (stored on the event, so a retry gives
-   the same manager), sets the deal's responsible (retried 5 times with backoff), then the
-   contacts, company, task and note (best-effort; problems go to the log).
+**Statistics:** per manager: runs, minutes, calls, answered, not answered, talk time, moved to
+"no answer", leads without a phone. An admin sees everyone; other users only their own.
+
+Phase 2 (planned): Sipuni server-side calling, so only answered customers reach a free manager.
+Phase 3: UTeL, once they confirm an outbound-call API.
 
 ## Payments (payment.promtchi.uz)
 
-Billing is off until `PAYMENT_WEBHOOK_SECRET` is set; then distribution runs only while the
-subscription is paid (`paid_until` in the future) or during the trial (`BILLING_TRIAL_DAYS`,
-counted from the account's first install, and only until `BILLING_TRIAL_LEADS` leads were
-distributed, default 100, whichever comes first). Unpaid deals are logged as skipped and the widget
-shows a banner with a link to the catalog page.
+Billing is off until `PAYMENT_WEBHOOK_SECRET` is set; then calls can start only while the
+subscription is paid (`paid_until` in the future) or during the trial (`BILLING_TRIAL_DAYS`, 7,
+counted from the account's first install). An unpaid account gets 402 `billing_inactive` and the
+widget shows a banner with a link to the catalog page.
 
 - **Webhook:** set this widget's `webhook_url` in the payment service's `WIDGETS_JSON` to
   `https://<this backend>/hooks/promtchi` with the same `webhook_secret`. The backend checks
   `X-Promtchi-Signature` (`sha256=` HMAC of the raw body), the widget slug
-  (`PAYMENT_WIDGET_SLUG`, default `lead-distribution`) and the amoCRM subdomain; events for other
+  (`PAYMENT_WIDGET_SLUG`, default `auto-dial`) and the amoCRM subdomain; events for other
   accounts are acknowledged and ignored.
 - **Status API:** every hour (and on start) it reads
   `GET /api/v1/subscriptions/status?widget=<slug>&amo=<subdomain>` with
   `Authorization: Bearer <secret>`, so a missed webhook heals itself.
 - **Failed renewal:** the payment service retries a declined card for its grace days (3) and sends
-  `access_until`; distribution keeps running until then, and stops after. While the subscription
+  `access_until`; calling keeps working until then, and stops after. While the subscription
   is `past_due` or `suspended`, every user sees a notice the first time they open amoCRM in a
   session (`GET /widget/api/notice`, the manifest's `everywhere` location, sessionStorage), until
   the account pays or uninstalls. The widget page shows the same warning.
@@ -78,15 +74,14 @@ shows a banner with a link to the catalog page.
 
 - **Install:** amoCRM sends the admin to `GET /oauth/amocrm/callback?code&referer`. The code is
   exchanged at the account's host (only `*.amocrm.ru`, `*.amocrm.com`, `*.kommo.com`), the tokens
-  are stored encrypted, then the account's users and pipelines are read and its webhook is
-  registered at `/hooks/amocrm/<account id>/<key>` (the key is an HMAC of the account id with the
-  client secret, because amoCRM does not sign webhooks).
+  are stored encrypted, then the account's users and pipelines are read (refreshed every 10
+  minutes). Auto-dial needs no amoCRM webhook.
 - **Tokens:** the access token is refreshed a minute before it expires, under a row lock, since
   the refresh token is single-use. A refused refresh marks the account `reconnect` (it must
   install again); an unreachable amoCRM is retried after five minutes.
 - **Uninstall:** `GET /oauth/amocrm/uninstall?account_id&client_uuid&signature`, where `signature`
   is the hex HMAC-SHA256 of `client_uuid|account_id` with the client secret. The account is
-  switched off and its tokens are wiped; its rules and log stay for a reinstall, and the trial
+  switched off and its tokens are wiped; its settings, calls and statistics stay for a reinstall; an open calling run is ended, and the trial
   still counts from the first install.
 - **Widget:** the disposable token names the account; the API shows only that account's data.
 
@@ -111,8 +106,8 @@ account in the database, encrypted.
    account is marked `reconnect` and the widget asks the admin for a new one ("Update keys" is
    always there for admins).
 
-One amoCRM account is one tenant: switching from public to private (or back) keeps its rules, log
-and trial clock, and an uninstall of the connection it no longer uses changes nothing. Without
+One amoCRM account is one tenant: switching from public to private (or back) keeps its settings,
+calls and trial clock, and an uninstall of the connection it no longer uses changes nothing. Without
 `AMO_CLIENT_ID`/`AMO_CLIENT_SECRET` the service runs private connections only
 (`TOKEN_ENCRYPTION_KEY` is then required).
 
@@ -142,26 +137,24 @@ and the widget shows them, each with a link that pays for exactly that plan leng
 ## Setup
 
 1. In the technical amoCRM account, amoМаркет → "Мое приложение", create the integration with
-   access to leads, contacts, companies, tasks, notes, users and webhooks. Redirect URI:
+   access to leads, contacts, notes and users. Redirect URI:
    `https://<backend>/oauth/amocrm/callback`; uninstall hook: `https://<backend>/oauth/amocrm/uninstall`.
    Copy the integration id and secret key.
 2. Railway: create a project with a PostgreSQL service and a service from this repository (it
    builds the `Dockerfile`; `railway.json` sets the health check `/health/live`). Set the variables
    from [.env.example](.env.example); `DATABASE_URL` can be Railway's `${{Postgres.DATABASE_URL}}`.
    Give the service a public domain and put it in `PUBLIC_BASE_URL`.
-3. Migrations run on every start (`alembic upgrade head`). `/health` shows how many accounts are
-   active, need a reinstall, or uninstalled.
+3. Migrations run on every start (`alembic upgrade head`). `/health` shows no client counts.
 4. Build the widget with the backend address and upload `widget/widget.zip` in the integration's
    settings:
 
    ```bash
-   cd widget && npm ci && LEAD_API_BASE=https://<backend> NODE_ENV=production npm run build
+   cd widget && npm ci && DIAL_API_BASE=https://<backend> NODE_ENV=production npm run build
    ```
 
-   `LEAD_LEFT_MENU=0` leaves out the left-menu item. The rules page opens from the widget's
-   advanced settings or from "Taqsimlaş / Распределение" in the left menu.
-5. An amoCRM admin of each account creates the rules there. Other users can see rules, log and
-   stats.
+   `DIAL_LEFT_MENU=0` leaves out the left-menu item. The page opens from the widget's
+   advanced settings or from "Avto qöngiroq / Автообзвон" in the left menu.
+5. An amoCRM admin of each account sets the calling rules (hours, tries, stages, who may call).
 
 Without Railway: `docker compose --env-file .env -f deploy/docker-compose.yml up -d --build`
 (PostgreSQL 16, the backend and Caddy for https on `PUBLIC_DOMAIN`).
@@ -171,7 +164,7 @@ Without Railway: `docker compose --env-file .env -f deploy/docker-compose.yml up
 ```bash
 cd backend && pip install -e ".[dev]"
 ruff check . && ruff format --check . && mypy src
-TEST_DATABASE_URL=postgresql+asyncpg://lid:lid@127.0.0.1:5432/lid_test pytest
+TEST_DATABASE_URL=postgresql+asyncpg://t:t@127.0.0.1:5432/autodial_test pytest
 
 cd widget && npm ci && npm test && npm run build
 ```

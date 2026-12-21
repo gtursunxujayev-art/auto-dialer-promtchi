@@ -1,4 +1,4 @@
-/* Lead distribution (promtchi). Every rule is scoped to .ld-root so nothing leaks into amoCRM.
+/* Auto-dial (promtchi). Every rule is scoped to .ld-root so nothing leaks into amoCRM.
  * Teal accent from the promtchi brand, on amoCRM's light surfaces; the font is amoCRM's own. */
 
 .ld-root {
@@ -47,12 +47,6 @@
 
 .ld-stack > * + * { margin-top: 10px; }
 .ld-card { background: var(--ld-surface); border: 1px solid var(--ld-border); border-radius: 8px; padding: 14px 16px; }
-.ld-rule--off { opacity: 0.65; }
-.ld-rule__head { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin-bottom: 6px; }
-.ld-rule__name { font-size: 14px; font-weight: 500; }
-.ld-rule__body > div { margin-top: 2px; }
-.ld-chip { display: inline-block; padding: 1px 8px; border-radius: 10px; background: var(--ld-bg); color: var(--ld-muted); font-size: 12px; }
-.ld-chip--on { background: var(--ld-accent-soft); color: var(--ld-accent); }
 
 .ld-actions { display: flex; gap: 6px; flex-wrap: wrap; margin-top: 10px; }
 .ld-btn { border: 1px solid var(--ld-border); background: var(--ld-surface); color: var(--ld-text); border-radius: 6px; padding: 7px 14px; cursor: pointer; font: inherit; text-decoration: none; display: inline-block; }
@@ -81,8 +75,6 @@ textarea.ld-input { resize: vertical; }
 .ld-table th { font-weight: 500; color: var(--ld-muted); font-size: 12px; }
 .ld-table a { color: var(--ld-accent); }
 .ld-status { font-weight: 500; }
-.ld-status--assigned { color: var(--ld-accent); }
-.ld-status--skipped { color: var(--ld-warn); }
 .ld-status--failed { color: var(--ld-red); }
 
 .ld-note { padding: 8px 0; }
@@ -105,26 +97,44 @@ textarea.ld-input { font-family: ui-monospace, monospace; font-size: 12px; resiz
 .ld-notice__actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 16px; }
 .ld-notice__actions .ld-btn { text-decoration: none; }
 .ld-confirm { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; }
-.ld-quality { overflow-x: auto; }
 .ld-masked { -webkit-text-security: disc; text-security: disc; font-family: monospace; }
-.ld-pulse { position: fixed; right: 16px; bottom: 88px; z-index: 10001; display: flex; flex-direction: column; align-items: flex-end; gap: 8px; margin: 0; padding: 0; background: transparent; border: 0; max-width: 340px; }
-.ld-offers { display: flex; flex-direction: column; gap: 8px; width: 320px; max-width: calc(100vw - 32px); }
-.ld-offer { background: var(--ld-surface); border: 2px solid var(--ld-accent); border-radius: 10px; padding: 12px 14px; }
-.ld-offer__head { display: flex; justify-content: space-between; align-items: center; gap: 8px; margin-bottom: 6px; }
-.ld-offer__timer { font-variant-numeric: tabular-nums; font-weight: 500; color: #0b7f73; }
-.ld-offer__lead { font-weight: 500; margin-bottom: 4px; word-break: break-word; }
-.ld-offer__result { margin: 10px 0 0; }
-.ld-offer__result--accepted { color: #0b7f73; }
-.ld-away { display: inline-flex; align-items: center; gap: 6px; border: 1px solid var(--ld-border); border-radius: 16px; background: var(--ld-surface); padding: 4px 12px; font: inherit; font-size: 12px; cursor: pointer; }
-.ld-away__dot { width: 8px; height: 8px; border-radius: 50%; background: var(--ld-accent); }
-.ld-away--off .ld-away__dot { background: #9aa4b2; }
-.ld-input--time { width: 110px; }
-.ld-input--num { width: 90px; }
-.ld-hours { display: inline-flex; align-items: center; gap: 6px; }
-.ld-plan { display: flex; flex-direction: column; gap: 8px; margin-top: 8px; }
 .ld-week__day .ld-check { min-width: 60px; }
-.ld-days { display: flex; flex-direction: column; gap: 6px; }
-.ld-share span:first-child { min-width: 160px; }
 .ld-tabs--small .ld-tab { padding: 4px 10px; font-size: 12px; }
-.ld-conditions { display: flex; flex-direction: column; gap: 6px; }
 .ld-condition .ld-input { width: auto; min-width: 120px; }
+
+/* Auto-dial: the calling panel in the bottom corner of every page while a run is open. */
+.ld-root.ld-dialer {
+  position: fixed;
+  right: 20px;
+  bottom: 20px;
+  z-index: 10000;
+  width: 320px;
+  max-width: calc(100vw - 40px);
+  margin: 0;
+  padding: 12px 14px;
+  background: var(--ld-surface);
+  border: 1px solid var(--ld-border);
+  border-top: 3px solid var(--ld-accent);
+}
+.ld-dialer__head { display: flex; align-items: center; gap: 8px; }
+.ld-dialer__head strong { font-weight: 500; flex: 1; }
+.ld-dialer__body { margin-top: 8px; }
+.ld-dialer__lead { padding: 8px 10px; border-radius: 6px; background: var(--ld-bg); margin-bottom: 8px; }
+.ld-dialer__lead a { color: var(--ld-text); font-weight: 500; text-decoration: none; }
+.ld-dialer__lead a:hover { color: var(--ld-accent); }
+.ld-dialer__status { margin: 6px 0; font-weight: 500; }
+.ld-dialer__status--ok { color: var(--ld-accent); }
+.ld-dialer[data-phase="calling"] .ld-dialer__status::before {
+  content: ""; display: inline-block; width: 8px; height: 8px; border-radius: 50%;
+  background: var(--ld-accent); margin-right: 6px; animation: ld-blink 1s infinite;
+}
+@keyframes ld-blink { 50% { opacity: 0.2; } }
+@media (prefers-reduced-motion: reduce) { .ld-dialer[data-phase="calling"] .ld-dialer__status::before { animation: none; } }
+
+.ld-filters { display: flex; gap: 12px; align-items: center; flex-wrap: wrap; margin-bottom: 12px; }
+.ld-input--short { width: auto; min-width: 140px; }
+.ld-total td { font-weight: 500; border-top: 2px solid var(--ld-border); }
+.ld-status { display: inline-block; padding: 1px 8px; border-radius: 10px; font-size: 12px; background: var(--ld-bg); color: var(--ld-muted); }
+.ld-status--answered { background: var(--ld-accent-soft); color: var(--ld-accent); }
+.ld-status--busy, .ld-status--no_answer { background: var(--ld-warn-soft); color: var(--ld-warn); }
+.ld-status--failed { background: var(--ld-red-soft); color: var(--ld-red); }

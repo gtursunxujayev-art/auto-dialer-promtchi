@@ -1,1 +1,1 @@
-"""Lead distribution service for amoCRM."""
+"""Auto-dial service for amoCRM and Kommo."""

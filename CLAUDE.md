@@ -1,6 +1,6 @@
 # Project notes for Claude
 
-- Auto-dial (avto qoʻngʻiroq) amoCRM widget for promtchi. Same structure as
+- Auto-dial (avto qöngiroq) amoCRM widget for promtchi. Same structure as
   `gtursunxujayev-art/lid-taqsimlash` (it was started from it): FastAPI + SQLAlchemy async +
   Alembic + PostgreSQL backend in `backend/` (package `autodial`), Preact + esbuild widget in
   `widget/`, Railway deploy via the root `Dockerfile` and `railway.json`.

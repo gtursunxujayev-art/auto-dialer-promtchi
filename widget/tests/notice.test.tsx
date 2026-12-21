@@ -83,7 +83,7 @@ describe("payment notice", () => {
       await checkPaymentNotice(noticeApi(failed));
       expect(add).toHaveBeenCalledTimes(1);
       const first = add.mock.calls[0]![0];
-      expect(first.header).toBe("Lid taqsimlaş: obuna tölovi ötmadi");
+      expect(first.header).toBe("Avto qöngiroq: obuna tölovi ötmadi");
       expect(first.text).toContain("administratori");
       expect(first.link).toBe(PAY.uz);
       expect(typeof first.date).toBe("number");
@@ -96,7 +96,7 @@ describe("payment notice", () => {
       resetNoticeClock();
       await checkPaymentNotice(noticeApi({ show: false, is_admin: true, paid: { until: "2027-01-18T10:00:00Z" } }));
       expect(add).toHaveBeenCalledTimes(2);
-      expect(add.mock.calls[1]![0].header).toBe("Lid taqsimlaş: obuna yangilandi");
+      expect(add.mock.calls[1]![0].header).toBe("Avto qöngiroq: obuna yangilandi");
       expect(add.mock.calls[1]![0].text).toContain("18.01.2027");
     } finally {
       delete (globalThis as { APP?: unknown }).APP;

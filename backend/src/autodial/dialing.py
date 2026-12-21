@@ -50,7 +50,7 @@ RESULTS = ("answered", "no_answer", "busy", "failed", "no_phone", "unknown")
 NOT_ANSWERED = ("no_answer", "busy", "failed")
 
 NOTE_TEXT = {
-    "uz": "Avto qoʻngʻiroq: {n} marta qoʻngʻiroq qilindi, javob bermadi.",
+    "uz": "Avto qöngiroq: {n} marta qöngiroq qilindi, javob bermadi.",
     "ru": "Автообзвон: {n} звонк(а/ов), клиент не ответил.",
     "en": "Auto-dial: called {n} time(s), no answer.",
 }
@@ -76,6 +76,8 @@ DEFAULTS: dict[str, Any] = {
     "user_ids": [],
     "order": "new",
     "ring_seconds": 45,
+    # The phone system to press when the number offers several (UTeL, onlinePBX ...); "" = first.
+    "phone_system": "",
 }
 
 
@@ -178,20 +180,16 @@ def _note_time(note: dict[str, Any]) -> int:
         return 0
 
 
-def match_note(
-    notes: list[dict[str, Any]], *, started: int, phone: str | None, tail: str = ""
-) -> dict[str, Any] | None:
-    """The first call record made after the call started, for this number when it names one
-    (the full number when the widget sent it, else the last digits kept with the call)."""
+def match_note(notes: list[dict[str, Any]], *, started: int, tail: str) -> dict[str, Any] | None:
+    """The first call record made after the call started, for this number when the record names
+    one (`tail`: the last 9 digits of the number called, kept with the call)."""
     found = []
     for note in notes:
         params = note.get("params") or {}
         if not isinstance(params, dict) or _note_time(note) < started - NOTE_SLACK_S:
             continue
         number = str(params.get("phone") or "")
-        if number and phone and not ops.same_number(number, phone):
-            continue
-        if number and not phone and tail and not ops.digits(number).endswith(tail):
+        if number and tail and not ops.same_number(number, tail):
             continue
         found.append(note)
     return min(found, key=_note_time) if found else None
@@ -233,7 +231,7 @@ def call_out(call: Call) -> dict[str, Any]:
         "id": call.id,
         "lead_id": call.lead_id,
         "contact_id": call.contact_id,
-        "phone_tail": call.phone_tail,
+        "phone_tail": call.phone_tail[-4:],
         "attempt": call.attempt,
         "started_at": call.started_at.isoformat(),
         "finished_at": call.finished_at.isoformat() if call.finished_at else None,
@@ -241,6 +239,7 @@ def call_out(call: Call) -> dict[str, Any]:
         "result_source": call.result_source,
         "duration_s": call.duration_s,
         "action": call.action,
+        "how": call.how,
     }
 
 
@@ -508,6 +507,22 @@ async def _skip_no_phone(
         await session.commit()
 
 
+async def skip_lead(deps: Deps, account_id: int, user_id: int, run_id: int, lead_id: int) -> None:
+    """The manager skips the lead without calling: it comes back after `retry_minutes`, and the
+    skip is not counted as a try."""
+    now = deps.clock.now()
+    async with deps.sessions() as session:
+        run = await get_run(session, account_id, user_id, run_id)
+        conf = await load_settings(session, account_id)
+        row = await session.get(LeadDial, (account_id, lead_id))
+        if row is None or row.locked_by != run.id:
+            raise DialError("lead_not_taken")
+        row.locked_by, row.locked_until = None, None
+        row.next_at = now + timedelta(minutes=conf["retry_minutes"])
+        run.last_seen_at = now
+        await session.commit()
+
+
 async def start_call(
     deps: Deps,
     account_id: int,
@@ -535,7 +550,7 @@ async def start_call(
             user_id=user_id,
             lead_id=lead_id,
             contact_id=contact_id,
-            phone_tail=ops.digits(phone)[-4:],
+            phone_tail=ops.digits(phone)[-9:],
             attempt=row.attempts + 1,
             started_at=now,
             result="pending",
@@ -546,6 +561,15 @@ async def start_call(
         await session.commit()
         await session.refresh(call)
     return call
+
+
+async def set_how(deps: Deps, account_id: int, user_id: int, call_id: int, how: str) -> None:
+    """How the widget started the call (which way of pressing the phone system's button worked):
+    kept to see on live accounts which ways work."""
+    async with deps.sessions() as session:
+        call = await _own_call(session, account_id, user_id, call_id)
+        call.how = how[:20]
+        await session.commit()
 
 
 async def _own_call(session: AsyncSession, account_id: int, user_id: int, call_id: int) -> Call:
@@ -560,7 +584,6 @@ async def check_call(
     account_id: int,
     user_id: int,
     call_id: int,
-    phone: str | None = None,
     lang: str = "uz",
 ) -> Call:
     """The call as it stands; a pending call is looked up in the phone system's records first."""
@@ -575,7 +598,7 @@ async def check_call(
         await session.commit()
         lead_id, contact_id, started = call.lead_id, call.contact_id, call.started_at
         tail = call.phone_tail
-    found = await find_record(deps, account_id, lead_id, contact_id, started, phone, tail)
+    found = await find_record(deps, account_id, lead_id, contact_id, started, tail)
     if found is None:
         async with deps.sessions() as session:
             return await _own_call(session, account_id, user_id, call_id)
@@ -599,8 +622,7 @@ async def find_record(
     lead_id: int,
     contact_id: int | None,
     started: datetime,
-    phone: str | None,
-    tail: str = "",
+    tail: str,
 ) -> tuple[str, int, int | None] | None:
     """(result, talk seconds, note id) from the phone system's record of the call in amoCRM.
 
@@ -615,7 +637,7 @@ async def find_record(
         except AmoError as exc:
             log.warning("call_notes_failed", account_id=account_id, error=type(exc).__name__)
             continue
-        note = match_note(notes, started=int(started.timestamp()), phone=phone, tail=tail)
+        note = match_note(notes, started=int(started.timestamp()), tail=tail)
         if note is not None:
             result, duration = classify(note.get("params") or {})
             note_id = note.get("id")
