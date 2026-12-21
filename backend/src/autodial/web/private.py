@@ -16,12 +16,14 @@ The keys are checked before anything is stored:
 Errors are short codes the widget translates.
 """
 
+import re
 from datetime import UTC, datetime, timedelta
 from typing import Any
 
 import jwt
 import structlog
-from fastapi import APIRouter, HTTPException, Request
+from fastapi import APIRouter, Request
+from fastapi.responses import JSONResponse
 from pydantic import BaseModel, Field, field_validator
 
 from autodial.accounts import ClientPool
@@ -56,20 +58,115 @@ UNKNOWN_EXPIRY = timedelta(days=365)
 class ConnectIn(BaseModel):
     client_id: str = Field(min_length=8, max_length=64)
     client_secret: str = Field(min_length=8, max_length=256)
-    long_lived_token: str | None = Field(default=None, max_length=4096)
-    auth_code: str | None = Field(default=None, max_length=4096)
+    long_lived_token: str | None = Field(default=None, max_length=16384)
+    auth_code: str | None = Field(default=None, max_length=16384)
 
-    @field_validator("client_id", "client_secret", "long_lived_token", "auth_code")
+    @field_validator("client_id", "client_secret", "long_lived_token", "auth_code", mode="before")
     @classmethod
-    def _strip(cls, value: str | None) -> str | None:
-        if value is None:
-            return None
-        return value.strip() or None
+    def _clean(cls, value: object) -> object:
+        """None of these keys ever holds a space, a line break, an invisible character or
+        quotes, but a copy from amoCRM's page, a chat or a note can bring them along."""
+        if not isinstance(value, str):
+            return value
+        return _JUNK.sub("", value).strip("\"'«»“”‘’`") or None
 
 
-def _fail(status: int, code: str) -> HTTPException:
+# Spaces, line breaks, tabs, zero-width and no-break spaces, the BOM.
+_JUNK = re.compile(r"[\s\u200b-\u200f\u2060\ufeff\u00a0]+")
+
+# Every refusal also carries its text, so a widget file older than a new reason still shows the
+# reason in words instead of a general error. Keys: the codes below; values: uz, ru, en.
+MESSAGES: dict[str, dict[str, str]] = {
+    "bad_secret": {
+        "uz": "Maxfiy kalit bu integratsiyaga mos kelmadi. Uni integratsiyaning "
+        "«Kalitlar va kiriş» bölimidan qaytadan nusxalab qöying (brauzer saqlagan parolni emas).",
+        "ru": "Секретный ключ не подходит к этой интеграции. Скопируйте его заново на вкладке "
+        "«Ключи и доступы» интеграции (не сохранённый браузером пароль).",
+        "en": "The secret key does not match this integration. Copy it again from the "
+        "integration's Keys and scopes tab (not a password your browser saved).",
+    },
+    "other_integration": {
+        "uz": "Bu kalitlar boşqa integratsiyaniki. Ayni şu vidjet arxivi yuklangan "
+        "integratsiyaning ID, maxfiy kalit va tokenini kiriting.",
+        "ru": "Эти ключи от другой интеграции. Введите ID, секретный ключ и токен той интеграции, "
+        "в которую загружен этот архив виджета.",
+        "en": "These keys belong to another integration. Enter the ID, secret key and token of "
+        "the integration this widget archive was uploaded to.",
+    },
+    "bad_keys": {
+        "uz": "Integratsiya ID notöğri. Uni «Kalitlar va kiriş» bölimidan qaytadan nusxalang.",
+        "ru": "Неверный ID интеграции. Скопируйте его заново на вкладке «Ключи и доступы».",
+        "en": "The integration ID is wrong. Copy it again from the Keys and scopes tab.",
+    },
+    "expired": {
+        "uz": "Sahifa eskirgan. Sahifani yangilang va qayta urinib köring.",
+        "ru": "Страница устарела. Обновите страницу и попробуйте ещё раз.",
+        "en": "The page is out of date. Reload the page and try again.",
+    },
+    "bad_token": {
+        "uz": "amoCRM bu tokenni qabul qilmadi. Yangi uzoq muddatli token yarating.",
+        "ru": "amoCRM не принял этот токен. Создайте новый долгосрочный токен.",
+        "en": "Kommo did not accept this token. Create a new long-lived token.",
+    },
+    "bad_code": {
+        "uz": "Kod notöğri yoki eskirgan (20 daqiqa). Yangi kod oling.",
+        "ru": "Код неверный или устарел (20 минут). Получите новый код.",
+        "en": "The code is wrong or expired (20 minutes). Get a new code.",
+    },
+    "other_account": {
+        "uz": "Token boşqa amoCRM hisobiga tegişli.",
+        "ru": "Токен принадлежит другому аккаунту amoCRM.",
+        "en": "The token belongs to another Kommo account.",
+    },
+    "admin_only": {
+        "uz": "Kalitlarni faqat amoCRM administratori kirita oladi.",
+        "ru": "Ключи может ввести только администратор amoCRM.",
+        "en": "Only a Kommo administrator can enter the keys.",
+    },
+    "token_or_code": {
+        "uz": "Integratsiya ID, maxfiy kalit va token (yoki kod) maydonlarini töldiring.",
+        "ru": "Заполните ID интеграции, секретный ключ и токен (или код).",
+        "en": "Fill in the integration ID, secret key and token (or code).",
+    },
+    "amo_unavailable": {
+        "uz": "amoCRM javob bermadi. Bir neça daqiqadan söng qayta urinib köring.",
+        "ru": "amoCRM не ответил. Попробуйте через несколько минут.",
+        "en": "Kommo did not answer. Please try again in a few minutes.",
+    },
+    "not_ready": {
+        "uz": "Server endigina işga tuşmoqda. Bir daqiqadan söng qayta urinib köring.",
+        "ru": "Сервер только запускается. Попробуйте через минуту.",
+        "en": "The server is just starting. Please try again in a minute.",
+    },
+}
+
+
+class Refusal(Exception):
+    """A refused connect: answered as `{"detail": code, "message": {uz, ru, en}}`."""
+
+    def __init__(self, status: int, code: str) -> None:
+        super().__init__(code)
+        self.status = status
+        self.code = code
+
+
+def refusal_response(_request: Request, exc: Exception) -> JSONResponse:
+    assert isinstance(exc, Refusal)
+    return JSONResponse(
+        status_code=exc.status, content={"detail": exc.code, "message": MESSAGES.get(exc.code)}
+    )
+
+
+def _fail(status: int, code: str) -> Refusal:
     log.warning("private_connect_refused", reason=code)
-    return HTTPException(status_code=status, detail=code)
+    return Refusal(status, code)
+
+
+def _shape(secret: str) -> dict[str, object]:
+    """What a typed secret looks like, never what it is: amoCRM's are 64 letters and digits, so
+    a short one or one with other characters was not copied from the integration (a saved
+    password a browser filled in, a cut-off copy)."""
+    return {"secret_len": len(secret), "secret_plain": secret.isascii() and secret.isalnum()}
 
 
 def token_expiry(token: str, now: datetime) -> datetime:
@@ -126,12 +223,17 @@ async def connect(request: Request, body: ConnectIn) -> dict[str, Any]:
         # (A valid signature with another id means the typed id alone is wrong: bad_keys.)
         if exc.code == "bad_token" and token_uuid and token_uuid != body.client_id:
             code = "other_integration"
+        # The token names the typed id but the signature fails: the secret key alone is wrong
+        # (often a saved password a browser put in the field, or a key regenerated since).
+        elif exc.code == "bad_token" and token_uuid == body.client_id:
+            code = "bad_secret"
         log.warning(
             "private_connect_token_refused",
             cause=exc.code,
             token_present=bool(request.headers.get(DISPOSABLE_TOKEN_HEADER)),
             issuer_domain=(issuer or "").split(".", 1)[-1] or None,
             same_integration=token_uuid == body.client_id if token_uuid else None,
+            **(_shape(body.client_secret) if code == "bad_secret" else {}),
         )
         raise _fail(400, code) from None
     host = account_host(_issuer_host(claims["iss"]))

@@ -129,3 +129,18 @@ describe("private integration", () => {
     expect(container.querySelector('[name="ld-int-key"]')!.classList.contains("ld-masked")).toBe(true);
   });
 });
+
+describe("private connect error text", () => {
+  it("names the reason instead of a general error", async () => {
+    const { errorText } = await import("../src/ui/PrivateConnect");
+    setLang("en");
+    expect(errorText(new ApiError(400, "bad_secret"))).toMatch(/secret key does not match/);
+    expect(errorText(new ApiError(400, "other_integration"))).toMatch(/another integration/);
+    expect(errorText(new ApiError(400, "new_reason", "Words from the server."))).toBe("Words from the server.");
+    expect(errorText(new ApiError(0, "network"))).toMatch(/reach our server/);
+    expect(errorText(new ApiError(422, "http_422"))).toMatch(/fields is filled in wrong/);
+    expect(errorText(new ApiError(429, "http_429"))).toMatch(/Too many tries/);
+    expect(errorText(new ApiError(502, "http_502"))).toMatch(/server had a problem/);
+    expect(errorText(new Error("x"))).toMatch(/Something went wrong/);
+  });
+});

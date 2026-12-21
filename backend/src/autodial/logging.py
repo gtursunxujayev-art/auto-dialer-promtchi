@@ -9,6 +9,14 @@ from typing import Any
 import structlog
 
 _HOOK_KEY = re.compile(r"(/hooks/amocrm/\d+/)[^/?\s\"]+")
+# amoCRM's redirect brings the authorization code in the query: never written to the log.
+_QUERY_SECRET = re.compile(
+    r"([?&](?:code|access_token|refresh_token|client_secret|token)=)[^&\s\"]*"
+)
+
+
+def _hide(value: str) -> str:
+    return _QUERY_SECRET.sub(r"\1***", _HOOK_KEY.sub(r"\1***", value))
 
 
 def _masker(secrets: list[str]) -> Any:
@@ -31,11 +39,9 @@ class _HideHookKey(logging.Filter):
 
     def filter(self, record: logging.LogRecord) -> bool:
         if isinstance(record.args, tuple):
-            record.args = tuple(
-                _HOOK_KEY.sub(r"\1***", a) if isinstance(a, str) else a for a in record.args
-            )
+            record.args = tuple(_hide(a) if isinstance(a, str) else a for a in record.args)
         elif isinstance(record.msg, str):
-            record.msg = _HOOK_KEY.sub(r"\1***", record.msg)
+            record.msg = _hide(record.msg)
         return True
 
 
