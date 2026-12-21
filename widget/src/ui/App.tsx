@@ -5,7 +5,7 @@ import { fmtDate } from "../lib/format";
 import { getLang, setLang, t, type Lang, type TextKey } from "../lib/i18n";
 import { CallTab } from "./CallTab";
 import { priceText } from "./Notice";
-import { PrivateConnect } from "./PrivateConnect";
+import { errorText, PrivateConnect } from "./PrivateConnect";
 import { SettingsTab } from "./SettingsTab";
 import { StatsTab } from "./StatsTab";
 
@@ -160,9 +160,36 @@ function Connection({ meta, onUpdate }: { meta: Meta; onUpdate: () => void }) {
   );
 }
 
+/** In amoCRM's settings window: the connect form while this account has no keys here, else
+ * where the widget opens. It always shows something, never an empty window. */
+export function SettingsConnect({ api }: { api: Api }) {
+  const [state, setState] = useState<"loading" | "keys" | "ok" | "failed">("loading");
+  const [why, setWhy] = useState("");
+  const load = () =>
+    api.meta().then(
+      () => setState("ok"),
+      (err) => {
+        if (err instanceof ApiError && err.status === 401 && err.code === "not_connected") return setState("keys");
+        setWhy(errorText(err));
+        setState("failed");
+      },
+    );
+  useEffect(() => {
+    void load();
+  }, []);
+  return (
+    <div class="ld-root ld-settings-connect" data-connect={state}>
+      {state === "loading" && <p class="ld-muted">{t("common.loading")}</p>}
+      {state === "keys" && <PrivateConnect api={api} onConnected={() => setState("ok")} />}
+      {state === "ok" && <p class="ld-hint" data-connected>{t("install.connected")}</p>}
+      {state === "failed" && <p class="ld-error">{why}</p>}
+    </div>
+  );
+}
+
 export function App({ api, dialer }: { api: Api; dialer: Dialer }) {
   const [meta, setMeta] = useState<Meta | null>(null);
-  const [failed, setFailed] = useState(false);
+  const [failed, setFailed] = useState<string | false>(false);
   // The widget runs in a private integration this backend has no keys for yet.
   const [needsKeys, setNeedsKeys] = useState(false);
   const [editKeys, setEditKeys] = useState(false);
@@ -178,7 +205,7 @@ export function App({ api, dialer }: { api: Api; dialer: Dialer }) {
       },
       (err) => {
         if (err instanceof ApiError && err.status === 401 && err.code === "not_connected") setNeedsKeys(true);
-        else setFailed(true);
+        else setFailed(errorText(err));
       },
     );
   const connected = () => {
@@ -214,7 +241,7 @@ export function App({ api, dialer }: { api: Api; dialer: Dialer }) {
           ))}
         </div>
       </header>
-      {failed && <p class="ld-error">{t("common.error")}</p>}
+      {failed && <p class="ld-error">{failed}</p>}
       {needsKeys && <PrivateConnect api={api} onConnected={connected} />}
       {!meta && !failed && !needsKeys && <p class="ld-muted">{t("common.loading")}</p>}
       {meta && ((meta.is_admin && editKeys) || (meta.connection === "private" && meta.reconnect)) && (

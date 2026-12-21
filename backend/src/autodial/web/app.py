@@ -2,8 +2,10 @@ from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 from typing import Any
 
+import structlog
 from fastapi import FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import JSONResponse, Response
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession, async_sessionmaker
 
@@ -16,6 +18,8 @@ from autodial.runtime import Runtime
 from autodial.web import hooks, oauth, private, widget_api
 from autodial.web.guards import Guards
 from autodial.web.widget_auth import DISPOSABLE_TOKEN_HEADER, AdminCache
+
+log = structlog.get_logger(__name__)
 
 # The widget runs inside any customer's amoCRM: https://<subdomain>.amocrm.ru and friends.
 AMO_ORIGINS = r"^https://[a-z0-9][a-z0-9-]*\.(amocrm\.ru|amocrm\.com|kommo\.com)$"
@@ -84,13 +88,21 @@ def create_app(
     return app
 
 
-async def _root() -> dict[str, str]:
-    return {
-        "service": "Auto-dial backend (promtchi)",
-        "status": "running",
-        "health": "/health",
-        "ui": "the amoCRM widget talks to /widget/api",
-    }
+async def _root(code: str | None = None) -> Response:
+    # amoCRM sends an integration's code to the address typed as its redirect link; some admins
+    # type the bare service address. Keys for a private integration go in the widget itself, so
+    # the page tells them where (the code is not kept, and never logged).
+    if code is not None:
+        log.info("root_install_code", connection="private")
+        return oauth.private_page()
+    return JSONResponse(
+        {
+            "service": "Auto-dial backend (promtchi)",
+            "status": "running",
+            "health": "/health",
+            "ui": "the amoCRM widget talks to /widget/api",
+        }
+    )
 
 
 async def _live() -> dict[str, str]:

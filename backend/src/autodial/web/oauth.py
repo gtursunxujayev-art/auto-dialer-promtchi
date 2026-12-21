@@ -77,6 +77,11 @@ _PAGES = {
 }
 
 
+def private_page() -> HTMLResponse:
+    """What an admin sees after installing a private integration: where to enter its keys."""
+    return _page("private", 200)
+
+
 def _page(kind: str, status: int) -> HTMLResponse:
     title, uz, ru = (escape(x) for x in _PAGES[kind])
     body = f"""<!doctype html><html lang="uz"><head><meta charset="utf-8">

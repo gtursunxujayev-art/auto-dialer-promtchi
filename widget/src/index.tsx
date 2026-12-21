@@ -3,7 +3,7 @@ import { createApi, type Api, type AuthorizedAjax } from "./lib/api";
 import { esc } from "./lib/esc";
 import { t } from "./lib/i18n";
 import { Dialer } from "./lib/dialer";
-import { App } from "./ui/App";
+import { App, SettingsConnect } from "./ui/App";
 import { mountPanel } from "./ui/DialerPanel";
 import { checkPaymentNotice, watchNotice } from "./ui/Notice";
 
@@ -31,6 +31,27 @@ export function mountApp(root: HTMLElement, api: Api, dialer: Dialer): () => voi
   root.textContent = "";
   render(<App api={api} dialer={dialer} />, root);
   return () => render(null, root);
+}
+
+/** The page area amoCRM gives the widget. Its own `#work-area-<code>` first; amoCRM has drawn
+ * the left-menu page of a private integration without it, so then any work area, else a box
+ * added to the page, so the widget never leaves a blank page. */
+export function findRoot(code: string, doc: Document = document): HTMLElement | null {
+  const own = doc.getElementById(`work-area-${code}`);
+  if (own) return own;
+  const any = doc.querySelector<HTMLElement>('[id^="work-area"], .work-area');
+  if (any) return any;
+  const holder = doc.getElementById("page_holder") ?? doc.querySelector<HTMLElement>("#work_area, .content__wrapper");
+  if (!holder) return null;
+  const box = doc.createElement("div");
+  box.id = `work-area-${code}`;
+  holder.appendChild(box);
+  return box;
+}
+
+/** True on this widget's own left-menu page (`/widget_page/<code>/...`). */
+export function onOwnPage(code: string, path: string = location.pathname): boolean {
+  return path.startsWith("/widget_page/") && path.split("/")[2] === code;
 }
 
 // One calling run per page: amoCRM may make the widget object more than once.
@@ -88,13 +109,21 @@ export function createWidget($: any, options: { leftMenu: boolean } = { leftMenu
     let api: Api | undefined;
     let unmount: (() => void) | undefined;
 
-    function showApp(): void {
+    let shownIn: HTMLElement | undefined;
+    /** Renders the page; amoCRM may draw the area a moment after the callback, so it waits up
+     * to 5 seconds for it. */
+    function showApp(tries = 25): void {
       ensureStyles(self.get_settings?.());
-      const root = document.getElementById(`work-area-${self.get_settings().widget_code}`);
-      if (!root) return;
+      const root = findRoot(String(self.get_settings?.()?.widget_code ?? ""));
+      if (!root) {
+        if (tries > 0) setTimeout(() => showApp(tries - 1), 200);
+        return;
+      }
+      if (root === shownIn && root.isConnected && root.childElementCount) return;
       unmount?.();
       api = api ?? createApi(authorizedAjax(self), API_BASE);
       unmount = mountApp(root, api, dialerFor(api));
+      shownIn = root;
     }
 
     function paymentNotice(): void {
@@ -117,6 +146,9 @@ export function createWidget($: any, options: { leftMenu: boolean } = { leftMenu
         // Every page: the calling panel, and the manager's open run picked up again (a page
         // load in the middle of a run: the lead card that was being opened, a reload).
         calling();
+        // A private integration's left-menu page: amoCRM may not call initMenuPage there.
+        const code = String(self.get_settings?.()?.widget_code ?? "");
+        if (options.leftMenu && code && onOwnPage(code)) setTimeout(() => showApp(), 0);
         return true;
       },
       bind_actions() {
@@ -128,14 +160,22 @@ export function createWidget($: any, options: { leftMenu: boolean } = { leftMenu
       settings($modalBody: any) {
         ensureStyles(self.get_settings?.());
         $modalBody.append(installNoteHtml() || $("<div>"));
+        // The connect form right in the settings window: where an admin looks first after
+        // uploading the archive of a private integration.
+        const box = document.createElement("div");
+        $modalBody.append(box);
+        api = api ?? createApi(authorizedAjax(self), API_BASE);
+        render(<SettingsConnect api={api} />, box);
         return true;
       },
       advancedSettings() {
         showApp();
         return true;
       },
-      initMenuPage(params?: { item_code?: string }) {
-        if (options.leftMenu && params?.item_code === MENU_ITEM) showApp();
+      initMenuPage() {
+        // Our only menu section ("autodial" in manifest.json): a private integration's page may
+        // come with another code or none, so the page is drawn whatever amoCRM passes.
+        if (options.leftMenu) showApp();
         return true;
       },
       onSave() {

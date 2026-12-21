@@ -40,6 +40,20 @@ async def test_install_pages_allow_no_scripts(http: httpx.AsyncClient) -> None:
     assert "default-src 'none'" in response.headers["content-security-policy"]
 
 
+async def test_code_sent_to_the_main_address_shows_where_keys_go(http: httpx.AsyncClient) -> None:
+    # An admin typed the bare service address as the private integration's redirect link.
+    response = await http.get(
+        "/?code=def502&referer=acme.amocrm.ru&platform=1&client_id=f31457f4&from_widget=1"
+    )
+    assert response.status_code == 200
+    assert response.headers["content-type"].startswith("text/html")
+    assert "default-src 'none'" in response.headers["content-security-policy"]
+    assert "Kalitlarni vidjetda kiriting" in response.text
+    assert "def502" not in response.text
+    plain = await http.get("/")
+    assert plain.json()["status"] == "running"
+
+
 async def test_widget_bodies_over_512_kb_are_refused(http: httpx.AsyncClient) -> None:
     headers = {"X-Auth-Token": widget_token(11), "Content-Type": "application/json"}
     big = b'{"name":"' + b"x" * MAX_WIDGET_BODY + b'"}'
