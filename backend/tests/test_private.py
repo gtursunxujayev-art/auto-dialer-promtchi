@@ -259,7 +259,7 @@ async def test_redirect_of_a_private_integration_explains_where_keys_go(
         "/oauth/amocrm/callback",
         params={"code": "x", "referer": "acme.amocrm.ru", "client_id": PRIVATE_ID},
     )
-    assert r.status_code == 400 and "vidjet sozlamalarini" in r.text
+    assert r.status_code == 200 and "vidjet sozlamalarini" in r.text
 
 
 async def test_tenant_registration_and_discounts(

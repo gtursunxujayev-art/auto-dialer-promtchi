@@ -2,7 +2,7 @@ from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 from typing import Any
 
-from fastapi import FastAPI, Request
+from fastapi import FastAPI, Request, Response
 from fastapi.middleware.cors import CORSMiddleware
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession, async_sessionmaker
@@ -73,7 +73,7 @@ def create_app(
         allow_methods=["GET", "PUT", "POST", "DELETE"],
         allow_headers=[DISPOSABLE_TOKEN_HEADER, "Content-Type"],
     )
-    app.add_api_route("/", _root, methods=["GET"], include_in_schema=False)
+    app.add_api_route("/", _root, methods=["GET"], include_in_schema=False, response_model=None)
     app.add_api_route("/health/live", _live, methods=["GET"], include_in_schema=False)
     app.add_api_route("/health", _health, methods=["GET"], include_in_schema=False)
     app.include_router(hooks.router)
@@ -84,7 +84,18 @@ def create_app(
     return app
 
 
-async def _root() -> dict[str, str]:
+async def _root(request: Request) -> Response | dict[str, str]:
+    # amoCRM sends an integration's authorization code to whatever redirect address the
+    # integration has; an admin may type this server's bare address instead of the callback.
+    q = request.query_params
+    if "code" in q or "error" in q:
+        return await oauth.oauth_callback(
+            request,
+            code=q.get("code"),
+            referer=q.get("referer"),
+            client_id=q.get("client_id"),
+            error=q.get("error"),
+        )
     return {
         "service": "Auto-dial backend (promtchi)",
         "status": "running",

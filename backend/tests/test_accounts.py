@@ -66,11 +66,35 @@ async def test_install_exchanges_the_code(
     assert pool.cipher.decrypt(account.access_token) == "access-1"
 
 
+async def test_the_bare_address_takes_the_code_too(
+    fresh: httpx.AsyncClient, pool: ClientPool, amo: FakeAmo
+) -> None:
+    # An admin may give amoCRM this server's bare address as the redirect: the code still lands.
+    response = await fresh.get("/", params={"code": "c0de", "referer": "acme.amocrm.ru"})
+    assert response.status_code == 200, response.text
+    assert [body["code"] for _, body in amo.token_requests] == ["c0de"]
+    account = await _account(pool)
+    assert account is not None and account.active
+    # Without a code it is still the service's short description.
+    assert (await fresh.get("/")).json()["status"] == "running"
+
+
+async def test_a_private_integrations_code_is_answered_calmly(
+    fresh: httpx.AsyncClient, amo: FakeAmo
+) -> None:
+    # amoCRM sends one when a private integration's widget is installed; its keys go in the
+    # widget, so the answer is a plain page, not an error, on either address.
+    for path in (CALLBACK, "/"):
+        params = {"code": "c", "referer": "acme.amocrm.ru", "client_id": "someone-else"}
+        response = await fresh.get(path, params={**params, "from_widget": "1"})
+        assert response.status_code == 200 and "vidjet sozlamalarini" in response.text
+    assert amo.token_requests == []  # nothing is exchanged with a secret that is not ours
+
+
 async def test_install_refuses_bad_requests(fresh: httpx.AsyncClient, amo: FakeAmo) -> None:
     cases = [
         {"error": "access_denied"},
         {"code": "c", "referer": "evil.example.com"},
-        {"code": "c", "referer": "acme.amocrm.ru", "client_id": "someone-else"},
     ]
     for params in cases:
         assert (await fresh.get(CALLBACK, params=params)).status_code == 400

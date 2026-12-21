@@ -173,6 +173,7 @@ const uz = {
   "day.7": "Yak",
   "install.title": "Avto qöngiroq",
   "install.note": "Vidjet çap menyudagi «Avto qöngiroq» böliminda yoki kengaytirilgan sozlamalarda oçiladi.",
+  "install.open": "Vidjet sahifasini oçiş",
 };
 
 type Key = keyof typeof uz;
@@ -346,6 +347,7 @@ const ru: Record<Key, string> = {
   "day.7": "Вс",
   "install.title": "Автообзвон",
   "install.note": "Виджет открывается в разделе «Автообзвон» левого меню или в расширенных настройках.",
+  "install.open": "Открыть страницу виджета",
 };
 
 const en: Record<Key, string> = {
@@ -517,6 +519,7 @@ const en: Record<Key, string> = {
   "day.7": "Sun",
   "install.title": "Auto-dial by Promtchi",
   "install.note": "The widget opens in the “Auto-dial” item of the left menu or in the advanced settings.",
+  "install.open": "Open the widget page",
 };
 
 export const DICTS: Record<Lang, Record<Key, string>> = { uz, ru, en };

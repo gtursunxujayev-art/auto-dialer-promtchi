@@ -6,6 +6,7 @@ import { Dialer } from "./lib/dialer";
 import { App } from "./ui/App";
 import { mountPanel } from "./ui/DialerPanel";
 import { checkPaymentNotice, watchNotice } from "./ui/Notice";
+import { SettingsModal } from "./ui/SettingsModal";
 
 // Replaced by scripts/build.mjs from DIAL_API_BASE.
 const API_BASE = "__API_BASE_URL__";
@@ -87,6 +88,7 @@ export function createWidget($: any, options: { leftMenu: boolean } = { leftMenu
     const self = this;
     let api: Api | undefined;
     let unmount: (() => void) | undefined;
+    let settingsRoot: HTMLElement | undefined;
 
     function showApp(): void {
       ensureStyles(self.get_settings?.());
@@ -127,7 +129,15 @@ export function createWidget($: any, options: { leftMenu: boolean } = { leftMenu
       },
       settings($modalBody: any) {
         ensureStyles(self.get_settings?.());
-        $modalBody.append(installNoteHtml() || $("<div>"));
+        const note = document.createElement("div");
+        note.innerHTML = installNoteHtml();
+        const root = document.createElement("div");
+        $modalBody.append(note, root);
+        if (settingsRoot) render(null, settingsRoot);
+        settingsRoot = root;
+        api = api ?? createApi(authorizedAjax(self), API_BASE);
+        // A private integration's keys go here: the window amoCRM opens right after the install.
+        render(<SettingsModal api={api} code={String(self.get_settings?.()?.widget_code ?? "")} />, root);
         return true;
       },
       advancedSettings() {
@@ -142,6 +152,8 @@ export function createWidget($: any, options: { leftMenu: boolean } = { leftMenu
         return true;
       },
       destroy() {
+        if (settingsRoot) render(null, settingsRoot);
+        settingsRoot = undefined;
         unmount?.();
         unmount = undefined;
         api = undefined;

@@ -143,8 +143,14 @@ async def oauth_callback(
         return _page("denied", 400)
     app = public_app(settings)
     if app is None or (client_id is not None and client_id != app.client_id):
-        log.warning("oauth_other_client")
-        return _page("private", 400)
+        # A private integration's code (amoCRM sends one when its widget is installed): its keys
+        # are typed into the widget instead, so this is not an error for amoCRM to report.
+        log.info(
+            "oauth_private_code",
+            path=request.url.path,
+            from_widget=request.query_params.get("from_widget") == "1",
+        )
+        return _page("private", 200)
     host = account_host(referer)
     if host is None or pool is None or len(code) > 4096:
         log.warning("oauth_bad_request", has_host=host is not None)
