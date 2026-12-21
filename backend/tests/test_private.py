@@ -413,3 +413,82 @@ async def test_a_refused_token_logs_which_check_failed_and_its_shape(
     assert entry["jwt_error"] == "InvalidSignatureError" and entry["token_alg"] == "HS256"
     assert "client_uuid:str" in entry["token_claims"] and "account_id:int" in entry["token_claims"]
     assert PRIVATE_ID not in repr(logs) and "wrong-secret" not in repr(logs)
+
+
+def _amo_issued(amo: FakeAmo, aud: str = PRIVATE_ID, sub: str = "11", account_id: int = 555) -> str:
+    """A long-lived token shaped like amoCRM's: the integration in `aud`, the user in `sub`."""
+    exp = int(time.time()) + 365 * 86400
+    claims = {"aud": aud, "sub": sub, "account_id": account_id, "exp": exp, "jti": "j"}
+    token = jwt.encode(claims, "amo-own-key-0123456789abcdef0123")
+    amo.valid_tokens.add(token)
+    return token
+
+
+async def test_an_old_pass_after_a_regenerated_key_still_connects(
+    fresh: httpx.AsyncClient, pool: ClientPool, amo: FakeAmo, clock: FixedClock
+) -> None:
+    # amoCRM keeps a widget pass for up to 30 minutes: after the secret key is regenerated the
+    # page can still carry one signed with the old key. The long-lived token amoCRM issued for
+    # this integration proves the keys instead, and the widget reloads for a new pass.
+    old_pass = private_widget_token(secret="old-secret-before-regeneration-0123")
+    with capture_logs() as logs:
+        r = await fresh.post(
+            CONNECT, json=_keys(_amo_issued(amo)), headers={"X-Auth-Token": old_pass}
+        )
+    assert r.status_code == 200, r.text
+    assert r.json()["reload"] is True
+    account = await _account(pool)
+    assert account is not None and account.connection == "private"
+    assert pool.cipher.decrypt(account.private_client_secret) == PRIVATE_SECRET
+    (refused,) = [e for e in logs if e["event"] == "private_connect_token_refused"]
+    assert refused["secret_len"] == len(PRIVATE_SECRET) and len(refused["secret_fp"]) == 8
+    assert refused["token_left_s"] > 0  # how long the old pass still lives
+    (done,) = [e for e in logs if e["event"] == "account_installed"]
+    assert done["secret_confirmed"] is False
+    assert PRIVATE_SECRET not in repr(logs)
+
+    # The old pass is not accepted for the widget: it offers the keys form again, and says why
+    # in the log; a new pass signed with the saved key works.
+    await _store_meta(pool, clock)
+    with capture_logs() as logs:
+        stale = await fresh.get("/widget/api/meta", headers={"X-Auth-Token": old_pass})
+    assert (stale.status_code, stale.json()["detail"]) == (401, "not_connected")
+    assert any(e["event"] == "widget_private_signature_failed" for e in logs)
+    ok = await fresh.get("/widget/api/meta", headers={"X-Auth-Token": private_widget_token()})
+    assert ok.status_code == 200
+
+
+async def test_a_good_pass_needs_no_reload(fresh: httpx.AsyncClient, amo: FakeAmo) -> None:
+    r = await fresh.post(
+        CONNECT, json=_keys(_amo_issued(amo)), headers={"X-Auth-Token": private_widget_token()}
+    )
+    assert r.status_code == 200 and r.json()["reload"] is False
+
+
+async def test_a_wrong_secret_is_not_rescued_by_another_integrations_token(
+    fresh: httpx.AsyncClient, pool: ClientPool, amo: FakeAmo
+) -> None:
+    old_pass = private_widget_token(secret="old-secret-before-regeneration-0123")
+    for token in (
+        _amo_issued(amo, aud="another-integration-01"),  # issued for another integration
+        _amo_issued(amo, account_id=777),  # for another account
+        long_lived(amo),  # names no integration
+    ):
+        r = await fresh.post(CONNECT, json=_keys(token), headers={"X-Auth-Token": old_pass})
+        assert (r.status_code, r.json()["detail"]) == (400, "bad_secret"), token
+    # A code cannot rescue it either: only amoCRM's long-lived token names the integration.
+    r = await fresh.post(
+        CONNECT,
+        json={"client_id": PRIVATE_ID, "client_secret": PRIVATE_SECRET, "auth_code": "c0de"},
+        headers={"X-Auth-Token": old_pass},
+    )
+    assert r.json()["detail"] == "bad_secret"
+    assert await _account(pool) is None
+
+
+async def test_the_rescue_still_needs_an_admin(fresh: httpx.AsyncClient, amo: FakeAmo) -> None:
+    old_pass = private_widget_token(secret="old-secret-before-regeneration-0123")
+    r = await fresh.post(
+        CONNECT, json=_keys(_amo_issued(amo, sub="12")), headers={"X-Auth-Token": old_pass}
+    )
+    assert (r.status_code, r.json()["detail"]) == (403, "admin_only")

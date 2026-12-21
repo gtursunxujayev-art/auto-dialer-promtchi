@@ -209,7 +209,7 @@ export function createApi(ajax: AuthorizedAjax, base: string) {
     meta: () => call<Meta>("GET", "/meta"),
     notice: () => call<Notice>("GET", "/notice"),
     cancelBilling: () => call<{ billing: Billing }>("POST", "/billing/cancel"),
-    connectPrivate: (keys: PrivateKeys) => call<{ ok: boolean; subdomain: string }>("POST", "/private/connect", keys),
+    connectPrivate: (keys: PrivateKeys) => call<{ ok: boolean; subdomain: string; reload?: boolean }>("POST", "/private/connect", keys),
     settings: () => call<{ settings: DialSettings; can_dial: boolean }>("GET", "/settings"),
     saveSettings: (body: DialSettings) => call<{ settings: DialSettings }>("PUT", "/settings", body),
     current: () => call<{ session: Run | null; call: Call | null }>("GET", "/dial/current"),

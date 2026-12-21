@@ -10,6 +10,34 @@ export function redirectUri(api: Api): string {
 
 const ERRORS = new Set(["bad_keys", "bad_secret", "other_integration", "bad_token", "bad_code", "other_account", "admin_only", "expired", "amo_unavailable", "token_or_code"]);
 
+const RELOAD_KEY = "autodial-connect-reload";
+
+/** Reloads amoCRM's page (a test replaces it). */
+export let reloadPage = (): void => window.location.reload();
+export function setReloadPage(fn: () => void): void {
+  reloadPage = fn;
+}
+
+function markReload(): void {
+  try {
+    sessionStorage.setItem(RELOAD_KEY, String(Date.now()));
+  } catch {
+    /* storage off: the reload still happens */
+  }
+}
+
+/** The form shows again within 3 minutes of the reload after a connect: amoCRM still signs the
+ * widget's pass with a key other than the one entered. */
+export function reloadedJustNow(): boolean {
+  try {
+    const at = Number(sessionStorage.getItem(RELOAD_KEY));
+    sessionStorage.removeItem(RELOAD_KEY);
+    return at > 0 && Date.now() - at < 3 * 60 * 1000;
+  } catch {
+    return false;
+  }
+}
+
 /** The screen always names the reason: the server's own refusal code, its words for a reason
  * newer than this file, else what kind of failure it was (no answer, a field the server could
  * not read, too many tries, a server fault). */
@@ -43,7 +71,8 @@ export function PrivateConnect({
   const [token, setToken] = useState("");
   const [useCode, setUseCode] = useState(false);
   const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(() => (reloadedJustNow() ? t("private.err.still_old") : null));
+  const [notice, setNotice] = useState<string | null>(null);
 
   // A <div>, not a <form>: amoCRM's settings modal is a form already, and a nested one (or the
   // Enter key) would submit amoCRM's own.
@@ -56,11 +85,19 @@ export function PrivateConnect({
     setBusy(true);
     setError(null);
     try {
-      await api.connectPrivate({
+      const result = await api.connectPrivate({
         client_id: clientId.trim(),
         client_secret: secret.trim(),
         ...(useCode ? { auth_code: value } : { long_lived_token: value }),
       });
+      if (result?.reload) {
+        // Connected, but this page still holds amoCRM's pass signed with the key from before it
+        // was regenerated: a reload gets a new one.
+        markReload();
+        setNotice(t("private.reloading"));
+        setTimeout(() => reloadPage(), 1500);
+        return;
+      }
       onConnected();
     } catch (err) {
       setError(errorText(err));
@@ -142,6 +179,11 @@ export function PrivateConnect({
       {error && (
         <p class="ld-error" role="alert">
           {error}
+        </p>
+      )}
+      {notice && (
+        <p class="ld-hint" role="status" data-notice>
+          {notice}
         </p>
       )}
       <div class="ld-actions">
