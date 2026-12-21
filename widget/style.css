@@ -56,7 +56,8 @@
 .ld-btn--danger { color: var(--ld-red); }
 .ld-btn--small { padding: 4px 10px; font-size: 12px; }
 
-.ld-editor fieldset { border: 0; padding: 0; margin: 0 0 18px; }
+.ld-editor fieldset { border: 0; padding: 0; margin: 0 0 18px; min-width: 0; }
+.ld-editor fieldset.ld-card { border: 1px solid var(--ld-border); padding: 14px 16px; margin: 0 0 12px; }
 .ld-field { display: block; margin-bottom: 14px; min-width: 0; }
 .ld-label { display: block; font-weight: 500; margin-bottom: 4px; }
 .ld-input { width: 100%; max-width: 480px; padding: 7px 10px; border: 1px solid var(--ld-border); border-radius: 6px; font: inherit; background: var(--ld-surface); color: var(--ld-text); }
