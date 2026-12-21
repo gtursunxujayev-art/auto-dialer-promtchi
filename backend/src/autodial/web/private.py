@@ -16,6 +16,7 @@ The keys are checked before anything is stored:
 Errors are short codes the widget translates.
 """
 
+import hashlib
 import re
 from datetime import UTC, datetime, timedelta
 from typing import Any
@@ -46,6 +47,7 @@ from autodial.web.widget_auth import (
     _within_rate,
     decode_disposable_token,
     token_shape,
+    unverified_claims,
 )
 
 log = structlog.get_logger(__name__)
@@ -167,7 +169,29 @@ def _shape(secret: str) -> dict[str, object]:
     """What a typed secret looks like, never what it is: amoCRM's are 64 letters and digits, so
     a short one or one with other characters was not copied from the integration (a saved
     password a browser filled in, a cut-off copy)."""
-    return {"secret_len": len(secret), "secret_plain": secret.isascii() and secret.isalnum()}
+    return {
+        "secret_len": len(secret),
+        "secret_plain": secret.isascii() and secret.isalnum(),
+        # 8 hex characters of its SHA-256: tells two tries apart (same key pasted again or not)
+        # without revealing anything usable.
+        "secret_fp": hashlib.sha256(secret.encode()).hexdigest()[:8],
+    }
+
+
+def _token_owner(token: str) -> tuple[str | None, int | None, int | None]:
+    """(integration id, account id, user id) a long-lived token names, read without its
+    signature: amoCRM itself checks the token when it is used right after. amoCRM's access
+    tokens carry the integration id in `aud`, the user in `sub` and the account in
+    `account_id`."""
+    claims = unverified_claims(token) or {}
+    aud = claims.get("aud")
+    sub = claims.get("sub")
+    account = claims.get("account_id")
+    return (
+        aud if isinstance(aud, str) else None,
+        int(sub) if isinstance(sub, str) and sub.isdigit() else (sub if _is_int(sub) else None),
+        account if _is_int(account) else None,
+    )
 
 
 def token_expiry(token: str, now: datetime) -> datetime:
@@ -207,6 +231,7 @@ async def connect(request: Request, body: ConnectIn) -> dict[str, Any]:
     now = state.clock.now()
 
     # 1. The widget token proves the keys and names the account, host and user.
+    unconfirmed = False
     try:
         claims = decode_disposable_token(
             request.headers.get(DISPOSABLE_TOKEN_HEADER, ""),
@@ -235,14 +260,44 @@ async def connect(request: Request, body: ConnectIn) -> dict[str, Any]:
             issuer_domain=(issuer or "").split(".", 1)[-1] or None,
             same_integration=token_uuid == body.client_id if token_uuid else None,
             jwt_error=exc.detail,
-            **token_shape(request.headers.get(DISPOSABLE_TOKEN_HEADER, "")),
+            **token_shape(request.headers.get(DISPOSABLE_TOKEN_HEADER, ""), now),
             **(_shape(body.client_secret) if code == "bad_secret" else {}),
         )
-        raise _fail(400, code) from None
-    host = account_host(_issuer_host(claims["iss"]))
-    account_id, user_id = claims["account_id"], claims["user_id"]
-    if host is None or not _is_int(account_id) or not _is_int(user_id):
+        # The pass names this integration but is not signed with the typed key. amoCRM keeps a
+        # pass for up to 30 minutes, so after the key is regenerated the widget can still carry
+        # one signed with the old key. The long-lived token settles it instead: amoCRM issued it
+        # for this integration (`aud`) and checks it on the account below.
+        fallback = unverified_claims(request.headers.get(DISPOSABLE_TOKEN_HEADER, "")) or {}
+        token_aud, token_user, token_account = (
+            _token_owner(body.long_lived_token) if body.long_lived_token else (None, None, None)
+        )
+        if (
+            code != "bad_secret"
+            or token_aud != body.client_id
+            or not _is_int(fallback.get("account_id"))
+            or (token_account is not None and token_account != fallback.get("account_id"))
+        ):
+            log.warning(
+                "private_connect_no_fallback",
+                code=code,
+                token_given=bool(body.long_lived_token),
+                token_names_integration=token_aud == body.client_id if token_aud else None,
+                **(
+                    {"given_token_claims": token_shape(body.long_lived_token).get("token_claims")}
+                    if body.long_lived_token
+                    else {}
+                ),
+            )
+            raise _fail(400, code) from None
+        claims = {**fallback, "user_id": token_user or fallback.get("user_id")}
+        unconfirmed = True
+    host = account_host(_issuer_host(claims.get("iss")))
+    raw_account, raw_user = claims.get("account_id"), claims.get("user_id")
+    if host is None or not isinstance(raw_account, int) or not isinstance(raw_user, int):
         raise _fail(400, "bad_keys")
+    if not _is_int(raw_account) or not _is_int(raw_user):
+        raise _fail(400, "bad_keys")
+    account_id, user_id = raw_account, raw_user
     _within_rate(request, account_id)  # counts toward the account's widget requests
 
     # 2. Tokens: the long-lived one as is, or the authorization code exchanged.
@@ -292,7 +347,12 @@ async def connect(request: Request, body: ConnectIn) -> dict[str, Any]:
         )
         await session.commit()
     await pool.drop(account_id)
-    log.info("account_installed", account_id=account_id, connection="private")
+    log.info(
+        "account_installed",
+        account_id=account_id,
+        connection="private",
+        secret_confirmed=not unconfirmed,
+    )
     runtime = getattr(state, "runtime", None)
     if runtime is not None:
         await runtime.setup_account(account_id)  # failures are retried by the meta loop
@@ -301,4 +361,6 @@ async def connect(request: Request, body: ConnectIn) -> dict[str, Any]:
         "account_id": account_id,
         "subdomain": subdomain,
         "expires_at": tokens.expires_at.isoformat() if tokens.refresh_token is None else None,
+        # The page still holds amoCRM's old pass: the widget reloads it to get a new one.
+        "reload": unconfirmed,
     }

@@ -286,6 +286,7 @@ async def current_user(request: Request) -> WidgetUser:
     keys = widget_keys(settings)
     public_ids = {integration_id for _, integration_id in keys}
     named = unverified_claims(token) or {}
+    private: tuple[str, str] | None = None
     if named.get("client_uuid") not in public_ids:
         private = await private_key(state, token)
         if private is None:
@@ -300,6 +301,20 @@ async def current_user(request: Request) -> WidgetUser:
         except AuthError as exc:
             failure = failure or exc
     if claims is None:
+        if (
+            private is not None
+            and failure is not None
+            and failure.detail == "InvalidSignatureError"
+        ):
+            # The saved secret key does not sign this pass: a pass amoCRM made before the key
+            # was regenerated, or a key saved from another integration. The widget offers the
+            # keys form again (and says why), never a bare error.
+            log.warning(
+                "widget_private_signature_failed",
+                account_id=named.get("account_id"),
+                **token_shape(token, app_clock(state).now()),
+            )
+            raise _deny("not_connected") from None
         raise _deny(failure.code if failure else "bad_signature") from None
     account_id = claims["account_id"]
     if not _is_int(account_id) or account_id <= 0:
@@ -343,7 +358,7 @@ CurrentUser = Annotated[WidgetUser, Depends(current_user)]
 AdminUser = Annotated[WidgetUser, Depends(require_admin)]
 
 
-def token_shape(token: str) -> dict[str, Any]:
+def token_shape(token: str, now: datetime | None = None) -> dict[str, Any]:
     """What a refused widget token looks like, never its values: the header's algorithm and each
     claim's name with its type. Safe to log; tells a token shape we do not accept from a wrong
     key."""
@@ -352,9 +367,17 @@ def token_shape(token: str) -> dict[str, Any]:
         claims = jwt.decode(token, options={"verify_signature": False})
     except jwt.PyJWTError:
         return {"token_readable": False}
-    return {
+    shape: dict[str, Any] = {
         "token_alg": str(header.get("alg"))[:16],
         "token_claims": ",".join(f"{k}:{type(v).__name__}" for k, v in sorted(claims.items()))[
             :400
         ],
     }
+    # How old the pass is: amoCRM keeps one for up to 30 minutes, so a pass made before the
+    # secret key was regenerated is still signed with the old key (numbers only, no values).
+    iat, exp = claims.get("iat"), claims.get("exp")
+    if now is not None and isinstance(iat, int | float) and _is_number(iat):
+        shape["token_age_s"] = int(now.timestamp() - iat)
+    if now is not None and isinstance(exp, int | float) and _is_number(exp):
+        shape["token_left_s"] = int(exp - now.timestamp())
+    return shape
