@@ -6,10 +6,12 @@ settings needs an amoCRM admin. A manager sees their own runs, calls and numbers
 everyone's.
 """
 
+import re
 from datetime import timedelta
 from typing import Any, Literal
 from urllib.parse import urlencode
 
+import structlog
 from fastapi import APIRouter, HTTPException, Request
 from pydantic import BaseModel, Field, field_validator, model_validator
 from sqlalchemy import select
@@ -27,6 +29,30 @@ from autodial.models import Account, Call
 from autodial.web.widget_auth import AdminUser, CurrentUser, WidgetUser
 
 router = APIRouter(prefix="/widget/api")
+log = structlog.get_logger(__name__)
+
+_DIAG_TEXT = re.compile(r"[^A-Za-z0-9 _.:/#()<>=,'-]")
+
+
+class DiagIn(BaseModel):
+    """What the widget saw while drawing a page: callback names, whether it found its page area,
+    a drawing error's message. Never data about leads or people."""
+
+    event: str = Field(max_length=40)
+    detail: str = Field(default="", max_length=300)
+
+
+@router.post("/diag")
+async def post_diag(body: DiagIn, user: CurrentUser) -> dict[str, bool]:
+    # So a blank screen at a client tells us where it stopped without a browser console.
+    log.info(
+        "widget_diag",
+        account_id=user.account_id,
+        step=_DIAG_TEXT.sub("?", body.event),
+        detail=_DIAG_TEXT.sub("?", body.detail),
+    )
+    return {"ok": True}
+
 
 HHMM = r"^([01]\d|2[0-3]):[0-5]\d$|^24:00$"
 Lang = Literal["uz", "ru", "en"]
