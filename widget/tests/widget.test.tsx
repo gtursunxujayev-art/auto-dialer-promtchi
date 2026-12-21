@@ -84,4 +84,14 @@ describe("never a blank page", () => {
     await waitFor(() => expect(body.querySelector('[name="ld-int-id"]')).not.toBeNull());
     expect(body.querySelector('[name="ld-int-key"]')).not.toBeNull();
   });
+
+  it("links to the widget page once connected", async () => {
+    const self = widget();
+    self.$authorizedAjax = ({ success }: { success: (body: unknown) => void }) => success({});
+    const body = document.createElement("div");
+    document.body.appendChild(body);
+    self.callbacks.settings(modal(body));
+    await waitFor(() => expect(body.querySelector("[data-connected] a")).not.toBeNull());
+    expect(body.querySelector("[data-connected] a")!.getAttribute("href")).toMatch(/^\/settings\/widgets\/amo_\w+\/$/);
+  });
 });

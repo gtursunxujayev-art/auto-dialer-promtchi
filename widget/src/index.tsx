@@ -168,7 +168,7 @@ export function createWidget($: any, options: { leftMenu: boolean } = { leftMenu
         const box = document.createElement("div");
         $modalBody.append(box);
         api = api ?? createApi(authorizedAjax(self), API_BASE);
-        render(<SettingsConnect api={api} />, box);
+        render(<SettingsConnect api={api} code={String(self.get_settings?.()?.widget_code ?? "")} />, box);
         return true;
       },
       advancedSettings() {

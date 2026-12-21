@@ -77,11 +77,6 @@ _PAGES = {
 }
 
 
-def private_page() -> HTMLResponse:
-    """What an admin sees after installing a private integration: where to enter its keys."""
-    return _page("private", 200)
-
-
 def _page(kind: str, status: int) -> HTMLResponse:
     title, uz, ru = (escape(x) for x in _PAGES[kind])
     body = f"""<!doctype html><html lang="uz"><head><meta charset="utf-8">
@@ -148,8 +143,10 @@ async def oauth_callback(
         return _page("denied", 400)
     app = public_app(settings)
     if app is None or (client_id is not None and client_id != app.client_id):
-        log.warning("oauth_other_client")
-        return _page("private", 400)
+        # A private integration's code: amoCRM sends one on every install of the widget there.
+        # Not an error; its keys go in the widget (the code is not kept, and never logged).
+        log.info("oauth_private_code", path=request.url.path)
+        return _page("private", 200)
     host = account_host(referer)
     if host is None or pool is None or len(code) > 4096:
         log.warning("oauth_bad_request", has_host=host is not None)
