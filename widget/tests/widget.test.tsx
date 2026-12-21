@@ -44,20 +44,32 @@ describe("never a blank page", () => {
 
   it("knows its own left-menu page", () => {
     expect(onOwnPage("amo_autodial", "/widget_page/amo_autodial/autodial/main/")).toBe(true);
+    expect(onOwnPage("amo_autodial", "/widget_page/another_code/autodial/main/")).toBe(true);
     expect(onOwnPage("amo_autodial", "/widget_page/other/x/")).toBe(false);
     expect(onOwnPage("amo_autodial", "/leads/")).toBe(false);
   });
 
-  it("shows the connect form on the left-menu page whatever amoCRM passes", async () => {
+  it("draws nothing on another widget's menu page", async () => {
+    history.pushState({}, "", "/widget_page/other_widget/other/");
+    document.body.innerHTML = '<div id="work-area-other_widget"></div>';
+    widget().callbacks.initMenuPage({ location: "widget_page", item_code: "other" });
+    await new Promise((r) => setTimeout(r, 50));
+    expect(document.getElementById("work-area-other_widget")!.innerHTML).toBe("");
+    history.pushState({}, "", "/");
+  });
+
+  it("shows the connect form on its own menu page whatever amoCRM passes", async () => {
+    history.pushState({}, "", "/widget_page/amo_autodial/autodial/main/");
     document.body.innerHTML = '<div id="work-area-amo_autodial"></div>';
     widget().callbacks.initMenuPage({ location: "widget_page", item_code: "something_else" });
     const root = document.getElementById("work-area-amo_autodial")!;
     await waitFor(() => expect(root.querySelector('[name="ld-int-id"]')).not.toBeNull());
     expect(root.querySelector('input[type="password"]')).toBeNull();
+    history.pushState({}, "", "/");
   });
 
   it("waits for the work area amoCRM draws a moment later", async () => {
-    widget().callbacks.initMenuPage();
+    widget().callbacks.initMenuPage({ location: "widget_page", item_code: "autodial" });
     setTimeout(() => {
       document.body.innerHTML = '<div id="work-area-amo_autodial"></div>';
     }, 50);

@@ -49,9 +49,12 @@ export function findRoot(code: string, doc: Document = document): HTMLElement | 
   return box;
 }
 
-/** True on this widget's own left-menu page (`/widget_page/<code>/...`). */
+/** True on this widget's own left-menu page: `/widget_page/<code>/<MENU_ITEM>/...`. A private
+ * integration's code may differ from what `get_settings()` says, so our section's name counts. */
 export function onOwnPage(code: string, path: string = location.pathname): boolean {
-  return path.startsWith("/widget_page/") && path.split("/")[2] === code;
+  if (!path.startsWith("/widget_page/")) return false;
+  const parts = path.split("/");
+  return parts[2] === code || parts[3] === MENU_ITEM;
 }
 
 // One calling run per page: amoCRM may make the widget object more than once.
@@ -147,8 +150,8 @@ export function createWidget($: any, options: { leftMenu: boolean } = { leftMenu
         // load in the middle of a run: the lead card that was being opened, a reload).
         calling();
         // A private integration's left-menu page: amoCRM may not call initMenuPage there.
-        const code = String(self.get_settings?.()?.widget_code ?? "");
-        if (options.leftMenu && code && onOwnPage(code)) setTimeout(() => showApp(), 0);
+        if (options.leftMenu && onOwnPage(String(self.get_settings?.()?.widget_code ?? "")))
+          setTimeout(() => showApp(), 0);
         return true;
       },
       bind_actions() {
@@ -172,10 +175,11 @@ export function createWidget($: any, options: { leftMenu: boolean } = { leftMenu
         showApp();
         return true;
       },
-      initMenuPage() {
-        // Our only menu section ("autodial" in manifest.json): a private integration's page may
-        // come with another code or none, so the page is drawn whatever amoCRM passes.
-        if (options.leftMenu) showApp();
+      initMenuPage(params?: { item_code?: string }) {
+        // Our section ("autodial" in manifest.json), or our own address: a private integration's
+        // page may come with another code or none. Never another widget's page.
+        const code = String(self.get_settings?.()?.widget_code ?? "");
+        if (options.leftMenu && (params?.item_code === MENU_ITEM || onOwnPage(code))) showApp();
         return true;
       },
       onSave() {
