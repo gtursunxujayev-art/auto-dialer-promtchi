@@ -1,4 +1,4 @@
-import { render } from "preact";
+import { Component, render, type ComponentChildren } from "preact";
 import { createApi, type Api, type AuthorizedAjax } from "./lib/api";
 import { esc } from "./lib/esc";
 import { t } from "./lib/i18n";
@@ -26,11 +26,48 @@ export function installNoteHtml(): string {
   );
 }
 
+type Report = (event: string, detail?: string) => void;
+
+/** A drawing error shows its message instead of a blank page, and is reported to the server. */
+export class Guard extends Component<{ report: Report; children: ComponentChildren }, { failed: string | null }> {
+  state = { failed: null as string | null };
+  componentDidCatch(error: unknown) {
+    const text = error instanceof Error ? `${error.name}: ${error.message}` : String(error);
+    this.props.report("render_error", text.slice(0, 280));
+    this.setState({ failed: text });
+  }
+  render() {
+    if (this.state.failed)
+      return (
+        <div class="ld-root">
+          <p class="ld-error" data-render-error>
+            {t("common.error")} ({this.state.failed})
+          </p>
+        </div>
+      );
+    return this.props.children;
+  }
+}
+
 /** Renders the page into `root`; returns the unmount. */
-export function mountApp(root: HTMLElement, api: Api, dialer: Dialer): () => void {
+export function mountApp(root: HTMLElement, api: Api, dialer: Dialer, report: Report = () => undefined): () => void {
   root.textContent = "";
-  render(<App api={api} dialer={dialer} />, root);
+  render(
+    <Guard report={report}>
+      <App api={api} dialer={dialer} />
+    </Guard>,
+    root,
+  );
   return () => render(null, root);
+}
+
+/** Where a page area is and whether a person can see it (for the self-report). */
+export function describe(el: Element | null): string {
+  if (!el) return "none";
+  const box = (el as HTMLElement).getBoundingClientRect?.();
+  const style = el.ownerDocument.defaultView?.getComputedStyle(el);
+  const size = box ? `${Math.round(box.width)}x${Math.round(box.height)}` : "?";
+  return `${el.tagName.toLowerCase()}#${el.id || "-"}.${(el as HTMLElement).className || "-"} ${size} display=${style?.display ?? "?"} vis=${style?.visibility ?? "?"} kids=${el.childElementCount}`;
 }
 
 /** The page area amoCRM gives the widget. Its own `#work-area-<code>` first; amoCRM has drawn
@@ -115,18 +152,42 @@ export function createWidget($: any, options: { leftMenu: boolean } = { leftMenu
     let shownIn: HTMLElement | undefined;
     /** Renders the page; amoCRM may draw the area a moment after the callback, so it waits up
      * to 5 seconds for it. */
-    function showApp(tries = 25): void {
+    /** Tells the server what the widget saw while drawing (no data about leads or people). */
+    function report(event: string, detail = ""): void {
+      try {
+        void authorizedAjax(self)({ url: `${API_BASE}/widget/api/diag`, method: "POST", data: { event, detail: detail.slice(0, 300) } }).catch(
+          () => undefined,
+        );
+      } catch {
+        // the self-report must never break the page
+      }
+    }
+
+    function showApp(tries = 25, from = "?"): void {
       ensureStyles(self.get_settings?.());
-      const root = findRoot(String(self.get_settings?.()?.widget_code ?? ""));
+      const code = String(self.get_settings?.()?.widget_code ?? "");
+      const root = findRoot(code);
       if (!root) {
-        if (tries > 0) setTimeout(() => showApp(tries - 1), 200);
+        if (tries > 0) setTimeout(() => showApp(tries - 1, from), 200);
+        else report("no_root", `${from} code=${code} path=${location.pathname} areas=${Array.from(document.querySelectorAll('[id^="work-area"]')).map((e) => e.id).join(",") || "none"}`);
         return;
       }
       if (root === shownIn && root.isConnected && root.childElementCount) return;
       unmount?.();
       api = api ?? createApi(authorizedAjax(self), API_BASE);
-      unmount = mountApp(root, api, dialerFor(api));
+      try {
+        unmount = mountApp(root, api, dialerFor(api), report);
+      } catch (error) {
+        report("mount_error", `${from} ${error instanceof Error ? error.message : String(error)}`);
+        return;
+      }
       shownIn = root;
+      report("drawn", `${from} code=${code} own=${root.id === `work-area-${code}`} ${describe(root)}`);
+      // amoCRM may redraw the area after the callback: check the page is still there.
+      setTimeout(() => {
+        const ours = root.querySelector(".ld-root");
+        report("after_3s", `${from} attached=${root.isConnected} ours=${ours ? describe(ours) : "gone"} area=${describe(root)}`);
+      }, 3000);
     }
 
     function paymentNotice(): void {
@@ -151,7 +212,7 @@ export function createWidget($: any, options: { leftMenu: boolean } = { leftMenu
         calling();
         // A private integration's left-menu page: amoCRM may not call initMenuPage there.
         if (options.leftMenu && onOwnPage(String(self.get_settings?.()?.widget_code ?? "")))
-          setTimeout(() => showApp(), 0);
+          setTimeout(() => showApp(25, "init"), 0);
         return true;
       },
       bind_actions() {
@@ -172,14 +233,15 @@ export function createWidget($: any, options: { leftMenu: boolean } = { leftMenu
         return true;
       },
       advancedSettings() {
-        showApp();
+        showApp(25, "advanced");
         return true;
       },
       initMenuPage(params?: { item_code?: string }) {
         // Our section ("autodial" in manifest.json), or our own address: a private integration's
         // page may come with another code or none. Never another widget's page.
         const code = String(self.get_settings?.()?.widget_code ?? "");
-        if (options.leftMenu && (params?.item_code === MENU_ITEM || onOwnPage(code))) showApp();
+        report("menu_called", `item=${params?.item_code ?? "-"} path=${location.pathname}`);
+        if (options.leftMenu && (params?.item_code === MENU_ITEM || onOwnPage(code))) showApp(25, "menu");
         return true;
       },
       onSave() {
