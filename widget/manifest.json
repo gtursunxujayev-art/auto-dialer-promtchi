@@ -3,17 +3,25 @@
     "name": "widget.name",
     "description": "widget.description",
     "short_description": "widget.short_description",
-    "version": "0.8.0",
+    "version": "0.1.0",
     "interface_version": 2,
     "init_once": false,
-    "locale": ["ru", "en"],
+    "locale": [
+      "ru",
+      "en"
+    ],
     "installation": true,
     "support": {
       "link": "https://widget.promtchi.uz/ru/support/",
       "email": "promtchiuz@gmail.com"
     }
   },
-  "locations": ["settings", "advanced_settings", "widget_page", "everywhere"],
+  "locations": [
+    "settings",
+    "advanced_settings",
+    "widget_page",
+    "everywhere"
+  ],
   "settings": {
     "note": {
       "name": "settings.note",
@@ -24,8 +32,12 @@
   "tour": {
     "is_tour": true,
     "tour_images": {
-      "ru": ["/images/logo_main.png"],
-      "en": ["/images/logo_main.png"]
+      "ru": [
+        "/images/logo_main.png"
+      ],
+      "en": [
+        "/images/logo_main.png"
+      ]
     },
     "tour_description": "widget.tour_description"
   },

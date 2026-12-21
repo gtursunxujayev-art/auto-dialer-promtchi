@@ -133,7 +133,7 @@ class Call(Base):
     lead_id: Mapped[int] = mapped_column(BigInteger)
     contact_id: Mapped[int | None] = mapped_column(BigInteger)
     # Only the last digits are kept: enough to tell numbers apart in the log.
-    phone_tail: Mapped[str] = mapped_column(String(8), default="")
+    phone_tail: Mapped[str] = mapped_column(String(12), default="")
     attempt: Mapped[int] = mapped_column(Integer, default=1)
     started_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
     finished_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
@@ -146,6 +146,8 @@ class Call(Base):
     checked_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     # What was done with the lead after the call: moved_no_answer | moved_answered | taken_over
     action: Mapped[str | None] = mapped_column(String(20))
+    # How the widget pressed the phone system's call button (tips | tel | manual ...).
+    how: Mapped[str | None] = mapped_column(String(20))
 
 
 class LeadDial(Base):

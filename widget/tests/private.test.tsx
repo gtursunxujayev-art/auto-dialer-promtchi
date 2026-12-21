@@ -2,6 +2,7 @@ import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/pr
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { ApiError, type Api, type Meta, type PrivateKeys } from "../src/lib/api";
 import { setLang } from "../src/lib/i18n";
+import { Dialer } from "../src/lib/dialer";
 import { App } from "../src/ui/App";
 
 const META: Meta = {
@@ -10,7 +11,6 @@ const META: Meta = {
   user_id: 11,
   users: [{ id: 11, name: "Aziz", active: true, is_admin: true }],
   pipelines: [],
-  task_types: [],
   billing: {
     enabled: true,
     active: true,
@@ -20,10 +20,9 @@ const META: Meta = {
     discounts: [{ months: 12, percent: 50, ends_at: null }],
   },
   pay_url: {
-    uz: "https://widget.promtchi.uz/subscribe/?widget=lead-distribution&amo=acme",
-    ru: "https://widget.promtchi.uz/ru/subscribe/?widget=lead-distribution&amo=acme",
+    uz: "https://widget.promtchi.uz/subscribe/?widget=auto-dial&amo=acme",
+    ru: "https://widget.promtchi.uz/ru/subscribe/?widget=auto-dial&amo=acme",
   },
-  webhook_error: null,
   connection: "private",
   reconnect: false,
 };
@@ -60,7 +59,7 @@ describe("private integration", () => {
       if (!connected) throw new ApiError(401, "not_connected");
       return META;
     });
-    const { container } = render(<App api={api} />);
+    const { container } = render(<App api={api} dialer={new Dialer(api)} />);
     await screen.findByText("Şaxsiy integratsiya orqali ulaş");
     expect(container.querySelector("[data-redirect]")!.textContent).toBe("https://lid.promtchi.uz/oauth/amocrm/callback");
 
@@ -86,7 +85,7 @@ describe("private integration", () => {
     const { api, sent } = fakeApi(async () => {
       throw new ApiError(401, "not_connected");
     });
-    const { container } = render(<App api={api} />);
+    const { container } = render(<App api={api} dialer={new Dialer(api)} />);
     await screen.findByText("Şaxsiy integratsiya orqali ulaş");
     fireEvent.click(container.querySelector('[data-action="toggle-code"]')!);
     fill(container, "ld-int-id", "int-1");
@@ -103,14 +102,14 @@ describe("private integration", () => {
 
   it("asks for new keys when the stored token stopped working", async () => {
     const { api } = fakeApi(async () => ({ ...META, reconnect: true, is_admin: false }));
-    const { container } = render(<App api={api} />);
+    const { container } = render(<App api={api} dialer={new Dialer(api)} />);
     await screen.findByText(/saqlangan tokenni qabul qilmayapti/);
     expect(container.querySelector("[data-private]")).not.toBeNull();
   });
 
   it("shows the discount with a link that pays for exactly that plan", async () => {
     const { api } = fakeApi(async () => META);
-    const { container } = render(<App api={api} />);
+    const { container } = render(<App api={api} dialer={new Dialer(api)} />);
     await waitFor(() => expect(container.querySelector("[data-discounts]")).not.toBeNull());
     expect(container.querySelector("[data-discounts]")!.textContent).toContain("12 oylik tarifga 50% çegirma");
     const link = screen.getByText("12 oyga tölaş");
@@ -120,7 +119,7 @@ describe("private integration", () => {
     const { api } = fakeApi(async () => {
       throw new ApiError(401, "not_connected");
     });
-    const { container } = render(<App api={api} />);
+    const { container } = render(<App api={api} dialer={new Dialer(api)} />);
     await waitFor(() => expect(container.querySelector("[data-private]")).not.toBeNull());
     expect(container.querySelector('input[type="password"]')).toBeNull();
     for (const name of ["ld-int-id", "ld-int-key", "ld-int-token"]) {

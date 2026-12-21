@@ -20,12 +20,33 @@ describe("i18n", () => {
     }
   });
 
+  it("never calls the paid widget free", () => {
+    for (const dict of Object.values(DICTS)) {
+      for (const text of Object.values(dict)) {
+        expect(text).not.toMatch(/\bfree\b|бесплатн|\bbepul/i);
+      }
+    }
+  });
+
   it("fills placeholders and switches language", () => {
     setLang("ru");
-    expect(t("rules.next", { name: "Aziz" })).toBe("Следующий: Aziz");
+    expect(t("dial.attempt", { n: 2, max: 3 })).toBe("Попытка 2 из 3");
     setLang("uz");
-    expect(t("rules.next", { name: "Aziz" })).toBe("Navbatdagi: Aziz");
+    expect(t("dial.attempt", { n: 2, max: 3 })).toBe("2-uriniş, jami 3");
     setLang("en");
-    expect(t("rules.next", { name: "Aziz" })).toBe("Next: Aziz");
+    expect(t("dial.attempt", { n: 2, max: 3 })).toBe("Try 2 of 3");
+  });
+});
+
+describe("store texts", () => {
+  it("follow the amoCRM and Kommo review rules", async () => {
+    const { readFileSync } = await import("node:fs");
+    const en = JSON.parse(readFileSync("i18n/en.json", "utf8"));
+    const ru = JSON.parse(readFileSync("i18n/ru.json", "utf8"));
+    expect(en.widget.name).toMatch(/ by Promtchi$/);
+    expect(en.widget.description.length).toBeLessThanOrEqual(400);
+    const enText = JSON.stringify(en);
+    expect(enText).not.toMatch(/amocrm|\bdeals?\b|\bfree\b/i);
+    expect(JSON.stringify(ru)).not.toMatch(/kommo|бесплатн/i);
   });
 });

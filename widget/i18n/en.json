@@ -1,15 +1,15 @@
 {
   "widget": {
-    "name": "Lead distribution by promtchi",
-    "description": "Assigns new and moved leads to managers automatically: one after another or by workload. Gives the lead's contacts and company to the same manager, adds a task and a note.",
-    "short_description": "Automatic distribution of leads between managers",
-    "tour_description": "Choose a pipeline and stages, the managers and the method: one after another or by workload. Opens in the advanced settings or from the \"Distribution\" item of the left menu."
+    "name": "Auto-dial by Promtchi",
+    "description": "Calls the leads of the stages you pick one after another through the phone system already connected to your Kommo. Answered: the lead stays with the manager who talked. No answer: it calls again later and, after the last try, moves the lead to a \"No answer\" stage. Statistics per manager. 7-day trial period.",
+    "short_description": "Automatic calling of leads through your phone system",
+    "tour_description": "A manager picks stages and presses Start: the widget opens each lead and starts the call through your phone system. The admin sets calling hours, tries and the no-answer stage, and sees every manager's statistics."
   },
   "advanced": {
-    "title": "Lead distribution"
+    "title": "Auto-dial"
   },
   "menu": {
-    "title": "Distribution"
+    "title": "Auto-dial"
   },
   "settings": {
     "note": "Note (optional)"

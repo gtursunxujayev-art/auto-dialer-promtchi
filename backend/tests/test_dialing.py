@@ -361,3 +361,26 @@ def test_calling_hours() -> None:
     opens = dialing.next_opening(conf, friday_late)
     assert opens is not None and opens.isoformat().startswith("2026-12-14T09:00")
     assert opens - friday_late > timedelta(days=2)
+
+
+async def test_skip_brings_the_lead_back_later_without_a_try(
+    http: httpx.AsyncClient, deps: Deps, amo: FakeAmo
+) -> None:
+    await settings(http)
+    amo.add_lead(1, responsible=12, phones=["+998901111111"])
+    run = await start(http)
+    got = await next_lead(http, run)
+    skip = await http.post(
+        f"/widget/api/dial/sessions/{run}/skip", json={"lead_id": 1}, headers=auth(12)
+    )
+    assert skip.status_code == 200
+    assert (await next_lead(http, run))["wait"] == "retry"
+    deps.clock.advance(minutes=31)
+    again = await next_lead(http, run)
+    assert again["lead"]["id"] == got["lead"]["id"] and again["attempt"] == 1
+    call_id = await call(http, run, again)
+    how = await http.post(
+        f"/widget/api/dial/calls/{call_id}/how", json={"how": "tips"}, headers=auth(12)
+    )
+    assert how.status_code == 200
+    assert (await check(http, call_id))["how"] == "tips"

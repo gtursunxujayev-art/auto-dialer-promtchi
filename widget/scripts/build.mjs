@@ -8,18 +8,18 @@ const out = resolve(outDir(root), "build");
 const PLACEHOLDER_BASE = "http://localhost:8000";
 
 function apiBase() {
-  const given = process.env.LEAD_API_BASE;
+  const given = process.env.DIAL_API_BASE;
   if (!given) {
     if (process.env.NODE_ENV === "production") {
-      process.stderr.write("LEAD_API_BASE is required when NODE_ENV=production\n");
+      process.stderr.write("DIAL_API_BASE is required when NODE_ENV=production\n");
       process.exit(1);
     }
-    process.stderr.write(`warning: LEAD_API_BASE is not set, using ${PLACEHOLDER_BASE} (not for production)\n`);
+    process.stderr.write(`warning: DIAL_API_BASE is not set, using ${PLACEHOLDER_BASE} (not for production)\n`);
     return PLACEHOLDER_BASE;
   }
   const base = given.replace(/\/+$/, "");
   if (!/^https?:\/\/[^\s"'\\]+$/.test(base)) {
-    process.stderr.write("LEAD_API_BASE must be an http(s) URL without spaces or quotes\n");
+    process.stderr.write("DIAL_API_BASE must be an http(s) URL without spaces or quotes\n");
     process.exit(1);
   }
   return base;
@@ -40,7 +40,7 @@ const bundle = await build({
   ...outputOptions,
   minify: true,
   // Lets the initMenuPage callback stay inert when package.mjs drops "left_menu".
-  define: { __LEAD_LEFT_MENU__: JSON.stringify(leftMenu), __LEAD_CSS__: JSON.stringify(css) },
+  define: { __DIAL_LEFT_MENU__: JSON.stringify(leftMenu), __DIAL_CSS__: JSON.stringify(css) },
   legalComments: "none",
   logLevel: "warning",
 });
