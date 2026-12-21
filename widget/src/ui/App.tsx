@@ -162,7 +162,7 @@ function Connection({ meta, onUpdate }: { meta: Meta; onUpdate: () => void }) {
 
 /** In amoCRM's settings window: the connect form while this account has no keys here, else
  * where the widget opens. It always shows something, never an empty window. */
-export function SettingsConnect({ api }: { api: Api }) {
+export function SettingsConnect({ api, code = "" }: { api: Api; code?: string }) {
   const [state, setState] = useState<"loading" | "keys" | "ok" | "failed">("loading");
   const [why, setWhy] = useState("");
   const load = () =>
@@ -181,7 +181,19 @@ export function SettingsConnect({ api }: { api: Api }) {
     <div class="ld-root ld-settings-connect" data-connect={state}>
       {state === "loading" && <p class="ld-muted">{t("common.loading")}</p>}
       {state === "keys" && <PrivateConnect api={api} onConnected={() => setState("ok")} />}
-      {state === "ok" && <p class="ld-hint" data-connected>{t("install.connected")}</p>}
+      {state === "ok" && (
+        <p class="ld-hint" data-connected>
+          {t("install.connected")}
+          {code && (
+            <>
+              {" "}
+              <a class="ld-link" href={`/settings/widgets/${encodeURIComponent(code)}/`}>
+                {t("install.open")}
+              </a>
+            </>
+          )}
+        </p>
+      )}
       {state === "failed" && <p class="ld-error">{why}</p>}
     </div>
   );

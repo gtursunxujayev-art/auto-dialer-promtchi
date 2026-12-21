@@ -70,10 +70,14 @@ async def test_install_refuses_bad_requests(fresh: httpx.AsyncClient, amo: FakeA
     cases = [
         {"error": "access_denied"},
         {"code": "c", "referer": "evil.example.com"},
-        {"code": "c", "referer": "acme.amocrm.ru", "client_id": "someone-else"},
     ]
     for params in cases:
         assert (await fresh.get(CALLBACK, params=params)).status_code == 400
+    # Another integration's code (a private one): the page saying where its keys go, no exchange.
+    for path in (CALLBACK, "/"):
+        other = {"code": "c", "referer": "acme.amocrm.ru", "client_id": "someone-else"}
+        page = await fresh.get(path, params=other)
+        assert page.status_code == 200 and "Kalitlarni vidjetda kiriting" in page.text
     assert amo.token_requests == []  # the secret never left for a foreign host
     amo.token_status = 400
     response = await fresh.get(CALLBACK, params={"code": "old", "referer": "acme.amocrm.ru"})
