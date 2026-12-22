@@ -51,7 +51,7 @@ class Runtime:
         self.clients = clients
         self.clock = clock
         self.http = http or httpx.AsyncClient()
-        self.deps = dialing.Deps(sessions, clients, clock)
+        self.deps = dialing.Deps(sessions, clients, clock, settings.test_phones)
         self._tasks: list[asyncio.Task[None]] = []
 
     async def _accounts(self) -> list[Account]:

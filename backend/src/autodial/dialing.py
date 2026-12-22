@@ -15,7 +15,7 @@ that takes it holds a lock until the call is over (or the lock runs out).
 Everything is scoped by the amoCRM account id.
 """
 
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import datetime, time, timedelta
 from typing import Any
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
@@ -203,6 +203,17 @@ class Deps:
     sessions: async_sessionmaker[AsyncSession]
     clients: ClientPool
     clock: Clock
+    # Account id -> last 9 digits of test numbers callable outside the hours (config).
+    test_phones: dict[int, frozenset[str]] = field(default_factory=dict)
+
+
+def _tail9(phone: str) -> str:
+    return "".join(ch for ch in phone if ch.isdigit())[-9:]
+
+
+def only_test_phones(phones: list[str], tests: frozenset[str]) -> bool:
+    """Every number of the contact is a test number (a real client is never let through)."""
+    return bool(phones) and all(_tail9(phone) in tests for phone in phones)
 
 
 class DialError(Exception):
@@ -400,9 +411,10 @@ async def next_lead(deps: Deps, account_id: int, user_id: int, run_id: int) -> d
         scope = run.scope
     if run.paused:
         return {"wait": "paused"}
-    if not can_call_now(conf, now):
-        opens = next_opening(conf, now)
-        return {"wait": "hours", "opens_at": opens.isoformat() if opens else None}
+    tests = deps.test_phones.get(account_id, frozenset())
+    after_hours = not can_call_now(conf, now)
+    if after_hours and not tests:
+        return _hours(conf, now)
     client = await deps.clients.get(account_id)
     leads = await ops.stage_leads(
         client,
@@ -411,7 +423,7 @@ async def next_lead(deps: Deps, account_id: int, user_id: int, run_id: int) -> d
         newest_first=conf["order"] == "new",
     )
     if not leads:
-        return {"wait": "empty"}
+        return _hours(conf, now) if after_hours else {"wait": "empty"}
     ids = [int(lead["id"]) for lead in leads]
     async with deps.sessions() as session:
         rows = {
@@ -429,12 +441,18 @@ async def next_lead(deps: Deps, account_id: int, user_id: int, run_id: int) -> d
         lead_id, status_id = int(lead["id"]), int(lead.get("status_id") or 0)
         if not _due(rows.get(lead_id), status_id, run_id, now):
             continue
+        checked = None
+        if after_hours:
+            # Outside the hours only the account's own test number may be called.
+            checked = await _with_phones(client, lead)
+            if checked is None or not only_test_phones(checked[1], tests):
+                continue
         async with deps.sessions() as session:
             row = await _lock(session, account_id, lead_id, status_id, run_id, now)
             await session.commit()
         if row is None:
             continue  # another manager took it a moment ago
-        found = await _with_phones(client, lead)
+        found = checked or await _with_phones(client, lead)
         if found is None:
             await _skip_no_phone(deps, account_id, user_id, run_id, lead_id, now)
             skipped += 1
@@ -456,6 +474,8 @@ async def next_lead(deps: Deps, account_id: int, user_id: int, run_id: int) -> d
             "attempt": row.attempts + 1,
             "max_attempts": conf["max_attempts"],
         }
+    if after_hours:
+        return _hours(conf, now)
     waiting = [
         row.next_at
         for lead in leads
@@ -468,6 +488,11 @@ async def next_lead(deps: Deps, account_id: int, user_id: int, run_id: int) -> d
     if waiting:
         return {"wait": "retry", "next_at": min(waiting).isoformat()}
     return {"wait": "empty" if skipped < MAX_SKIPS else "skipped"}
+
+
+def _hours(conf: dict[str, Any], now: datetime) -> dict[str, Any]:
+    opens = next_opening(conf, now)
+    return {"wait": "hours", "opens_at": opens.isoformat() if opens else None}
 
 
 async def _with_phones(

@@ -62,6 +62,21 @@ class Settings(BaseSettings):
     payment_webhook_secret: SecretStr | None = None
     billing_trial_days: int = Field(default=7, ge=0, le=365)
     catalog_url: HttpUrl = HttpUrl("https://widget.promtchi.uz")
+    # Test numbers that may be called outside the calling hours, for trying the widget in the
+    # evening: "<amoCRM account id>:<number>,..." (e.g. "30409501:998934866366"). Only a lead whose
+    # contact has no other number is let through; every other lead keeps the hours.
+    after_hours_test_phones: str = ""
+
+    @property
+    def test_phones(self) -> dict[int, frozenset[str]]:
+        """Account id -> last 9 digits of its test numbers (see `after_hours_test_phones`)."""
+        found: dict[int, set[str]] = {}
+        for item in self.after_hours_test_phones.split(","):
+            account, _, phone = item.strip().partition(":")
+            digits = "".join(ch for ch in phone if ch.isdigit())[-9:]
+            if account.strip().isdigit() and len(digits) == 9:
+                found.setdefault(int(account), set()).add(digits)
+        return {account: frozenset(phones) for account, phones in found.items()}
 
     @field_validator("database_url")
     @classmethod
