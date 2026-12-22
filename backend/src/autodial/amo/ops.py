@@ -97,6 +97,19 @@ async def call_notes(
     return list((body.get("_embedded") or {}).get("notes") or [])
 
 
+async def call_notes_of(
+    client: AmoClient, entity: str, entity_ids: list[int], since: int, max_pages: int = 4
+) -> list[dict[str, Any]]:
+    """Call records (incoming and outgoing) changed since `since` (unix) on these leads or
+    contacts: one paged read for a batch of them."""
+    params: dict[str, Any] = {"filter[updated_at][from]": since}
+    for i, kind in enumerate(CALL_NOTE_TYPES):
+        params[f"filter[note_type][{i}]"] = kind
+    for i, entity_id in enumerate(entity_ids):
+        params[f"filter[entity_id][{i}]"] = entity_id
+    return await client.get_all(f"/api/v4/{entity}/notes", "notes", params, max_pages=max_pages)
+
+
 async def move_lead(client: AmoClient, lead_id: int, pipeline_id: int, status_id: int) -> None:
     await client.write(
         "PATCH",

@@ -12,6 +12,7 @@ from autodial.accounts import ClientPool
 from autodial.clock import Clock, SystemClock
 from autodial.config import Settings, get_settings
 from autodial.db import make_engine, make_session_factory
+from autodial.history import CallHistory
 from autodial.logging import configure_logging
 from autodial.runtime import Runtime
 from autodial.web import hooks, oauth, private, widget_api
@@ -65,6 +66,7 @@ def create_app(
     app.state.clients = clients
     app.state.runtime = None
     app.state.widget_admin_cache = AdminCache()
+    app.state.call_history = CallHistory()
     # Inside CORS, so an early 413 still carries the CORS headers the widget needs to read it;
     # its own headers go on every other answer, errors included.
     app.add_middleware(Guards)

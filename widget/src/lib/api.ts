@@ -119,11 +119,14 @@ export interface DialSettings {
 }
 /** [pipeline id, status id] */
 export type Stage = [number, number];
+/** Who a run calls: everyone, not called today, or no answer in the last 3, 7 or 30 days. */
+export type Pick = "all" | "not_today" | "no_answer_3" | "no_answer_7" | "no_answer_30";
 export interface Run {
   id: number;
   user_id: number;
   stages: Stage[];
   scope: "own" | "all";
+  pick?: Pick;
   paused: boolean;
   started_at: string;
   ended_at: string | null;
@@ -213,8 +216,8 @@ export function createApi(ajax: AuthorizedAjax, base: string) {
     settings: () => call<{ settings: DialSettings; can_dial: boolean }>("GET", "/settings"),
     saveSettings: (body: DialSettings) => call<{ settings: DialSettings }>("PUT", "/settings", body),
     current: () => call<{ session: Run | null; call: Call | null }>("GET", "/dial/current"),
-    start: (stages: Stage[], scope: "own" | "all") =>
-      call<{ session: Run }>("POST", "/dial/sessions", { stages, scope }),
+    start: (stages: Stage[], scope: "own" | "all", pick: Pick = "all") =>
+      call<{ session: Run }>("POST", "/dial/sessions", { stages, scope, pick }),
     ping: (runId: number, paused?: boolean) =>
       call<{ session: Run }>("POST", `/dial/sessions/${runId}/ping`, paused === undefined ? {} : { paused }),
     stop: (runId: number) => call<{ ok: boolean }>("POST", `/dial/sessions/${runId}/stop`, {}),

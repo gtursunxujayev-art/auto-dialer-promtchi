@@ -68,7 +68,30 @@ describe("floating Auto-dial button", () => {
     await screen.findByText(/Kamida bitta bosqiçni tanlang/);
     fireEvent.click(screen.getByText("Termiz"));
     fireEvent.click(document.querySelector("[data-action=start]")!);
-    await waitFor(() => expect(api.start).toHaveBeenCalledWith([[200, 2001]], "own"));
+    await waitFor(() => expect(api.start).toHaveBeenCalledWith([[200, 2001]], "own", "all"));
+  });
+
+  it("calls only the leads the manager picks: not called today, or no answer in the last days", async () => {
+    history.pushState({}, "", "/leads/pipeline/200/");
+    const api = fakeApi();
+    const dialer = new Dialer(api as unknown as Api, env as never);
+    render(<DialerPanel dialer={dialer} api={api as unknown as Api} />);
+    fireEvent.click(document.querySelector("[data-action=open-launcher]")!);
+    fireEvent.click(await screen.findByText("Termiz"));
+    const pick = document.querySelector("[data-field=pick]") as HTMLSelectElement;
+    expect(Array.from(pick.options, (o) => o.textContent)).toEqual([
+      "Barçasiga",
+      "Bugun qöngiroq qilinmaganlarga",
+      "Oxirgi 3 kunda javob bermaganlarga",
+      "Oxirgi 7 kunda javob bermaganlarga",
+      "Oxirgi 30 kunda javob bermaganlarga",
+    ]);
+    fireEvent.change(pick, { target: { value: "no_answer_7" } });
+    await screen.findByText(/Qöl bilan qilingan qöngiroqlar ham hisobga olinadi/);
+    fireEvent.click(document.querySelector("[data-action=start]")!);
+    await waitFor(() => expect(api.start).toHaveBeenCalledWith([[200, 2001]], "own", "no_answer_7"));
+    expect(localStorage.getItem("autodial.pick")).toBe("no_answer_7");
+    localStorage.removeItem("autodial.pick");
   });
 
   it("tells a manager the admin did not turn Auto-dial on for", async () => {
