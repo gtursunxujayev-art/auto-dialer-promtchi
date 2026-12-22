@@ -99,7 +99,7 @@ let sharedDialer: Dialer | undefined;
 function dialerFor(api: Api): Dialer {
   if (!sharedDialer) {
     sharedDialer = new Dialer(api);
-    mountPanel(sharedDialer);
+    mountPanel(sharedDialer, document, api);
     void sharedDialer.resume();
   }
   return sharedDialer;

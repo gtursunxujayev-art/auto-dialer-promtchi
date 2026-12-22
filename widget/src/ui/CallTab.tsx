@@ -5,7 +5,7 @@ import { t, type TextKey } from "../lib/i18n";
 
 const STAGES_KEY = "promtchi-autodial-stages";
 
-function savedStages(): Stage[] {
+export function savedStages(): Stage[] {
   try {
     const raw = JSON.parse(globalThis.localStorage?.getItem(STAGES_KEY) ?? "[]");
     return Array.isArray(raw) ? (raw as Stage[]) : [];
@@ -14,7 +14,7 @@ function savedStages(): Stage[] {
   }
 }
 
-function keepStages(stages: Stage[]): void {
+export function keepStages(stages: Stage[]): void {
   try {
     globalThis.localStorage?.setItem(STAGES_KEY, JSON.stringify(stages));
   } catch {
