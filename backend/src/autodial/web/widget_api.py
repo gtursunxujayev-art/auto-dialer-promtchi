@@ -264,7 +264,11 @@ def _deps(request: Request) -> dialing.Deps:
     if state.clients is None:
         raise HTTPException(503, "starting")
     return dialing.Deps(
-        state.session_factory, state.clients, state.clock, state.settings.test_phones
+        state.session_factory,
+        state.clients,
+        state.clock,
+        state.settings.test_phones,
+        state.call_history,
     )
 
 
@@ -293,6 +297,8 @@ async def _may_call(request: Request, user: WidgetUser) -> dict[str, Any]:
 class StartIn(BaseModel):
     stages: list[tuple[int, int]] = Field(min_length=1, max_length=100)
     scope: Literal["own", "all"] = "own"
+    # Who to call: everyone, not called today, or no answer in the last 3, 7 or 30 days.
+    pick: Literal["all", "not_today", "no_answer_3", "no_answer_7", "no_answer_30"] = "all"
 
 
 @router.get("/dial/current")
@@ -321,7 +327,7 @@ async def start_run(request: Request, body: StartIn, user: CurrentUser) -> dict[
             raise HTTPException(422, "unknown_stage")
     scope = body.scope if conf["scope"] == "all" or user.is_admin else "own"
     run = await dialing.start_session(
-        _deps(request), user.account_id, user.user_id, [list(s) for s in stages], scope
+        _deps(request), user.account_id, user.user_id, [list(s) for s in stages], scope, body.pick
     )
     return {"session": dialing.session_out(run)}
 

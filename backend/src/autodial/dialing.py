@@ -15,8 +15,9 @@ that takes it holds a lock until the call is over (or the lock runs out).
 Everything is scoped by the amoCRM account id.
 """
 
+from collections.abc import AsyncIterator
 from dataclasses import dataclass, field
-from datetime import datetime, time, timedelta
+from datetime import UTC, datetime, time, timedelta
 from typing import Any
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
@@ -25,6 +26,7 @@ from sqlalchemy import or_, select, update
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
+from autodial import history
 from autodial.accounts import ClientPool
 from autodial.amo import ops
 from autodial.amo.client import AmoClient
@@ -218,6 +220,8 @@ class Deps:
     clock: Clock
     # Account id -> last 9 digits of test numbers callable outside the hours (config).
     test_phones: dict[int, frozenset[str]] = field(default_factory=dict)
+    # Call records read from amoCRM, kept a short time (who to call: `DialSession.pick`).
+    calls: history.CallHistory = field(default_factory=history.CallHistory)
 
 
 def _tail9(phone: str) -> str:
@@ -244,6 +248,7 @@ def session_out(run: DialSession) -> dict[str, Any]:
         "user_id": run.user_id,
         "stages": run.stages,
         "scope": run.scope,
+        "pick": run.pick,
         "paused": run.paused,
         "started_at": run.started_at.isoformat(),
         "ended_at": run.ended_at.isoformat() if run.ended_at else None,
@@ -278,7 +283,12 @@ async def open_session(session: AsyncSession, account_id: int, user_id: int) -> 
 
 
 async def start_session(
-    deps: Deps, account_id: int, user_id: int, stages: list[list[int]], scope: str
+    deps: Deps,
+    account_id: int,
+    user_id: int,
+    stages: list[list[int]],
+    scope: str,
+    pick: str = "all",
 ) -> DialSession:
     """Open the manager's run (or change the stages of the one already open)."""
     now = deps.clock.now()
@@ -290,13 +300,15 @@ async def start_session(
                 user_id=user_id,
                 stages=stages,
                 scope=scope,
+                pick=pick,
                 started_at=now,
                 last_seen_at=now,
                 paused=False,
             )
             session.add(run)
         else:
-            run.stages, run.scope, run.paused, run.last_seen_at = stages, scope, False, now
+            run.stages, run.scope, run.pick = stages, scope, pick
+            run.paused, run.last_seen_at = False, now
         await session.commit()
         await session.refresh(run)
     log.info("dial_session_started", account_id=account_id, user_id=user_id, run_id=run.id)
@@ -422,6 +434,7 @@ async def next_lead(deps: Deps, account_id: int, user_id: int, run_id: int) -> d
         await session.commit()
         stages = [(int(p), int(s)) for p, s in run.stages]
         scope = run.scope
+        pick = run.pick if run.pick in history.PICKS else "all"
     if run.paused:
         return {"wait": "paused"}
     tests = deps.test_phones.get(account_id, frozenset())
@@ -449,11 +462,21 @@ async def next_lead(deps: Deps, account_id: int, user_id: int, run_id: int) -> d
                 )
             ).all()
         }
+    due = [
+        lead
+        for lead in leads
+        if _due(rows.get(int(lead["id"])), int(lead.get("status_id") or 0), run_id, now)
+    ]
+    since = history.since_for(pick, now, _midnight(conf, now))
+    skip_notes: frozenset[int] = frozenset()
+    own: dict[int, list[history.Touch]] = {}
+    if since is not None and due:
+        skip_notes, own = await _own_calls(
+            deps, account_id, run_id, [int(lead["id"]) for lead in due], since
+        )
     skipped = 0
-    for lead in leads:
+    async for lead in _picked(deps, client, account_id, due, pick, since, own, skip_notes, now):
         lead_id, status_id = int(lead["id"]), int(lead.get("status_id") or 0)
-        if not _due(rows.get(lead_id), status_id, run_id, now):
-            continue
         checked = None
         if after_hours:
             # Outside the hours only the account's own test number may be called.
@@ -501,6 +524,64 @@ async def next_lead(deps: Deps, account_id: int, user_id: int, run_id: int) -> d
     if waiting:
         return {"wait": "retry", "next_at": min(waiting).isoformat()}
     return {"wait": "empty" if skipped < MAX_SKIPS else "skipped"}
+
+
+def _midnight(conf: dict[str, Any], now: datetime) -> datetime:
+    local = now.astimezone(zone(conf["timezone"]))
+    return local.replace(hour=0, minute=0, second=0, microsecond=0)
+
+
+async def _own_calls(
+    deps: Deps, account_id: int, run_id: int, lead_ids: list[int], since: int
+) -> tuple[frozenset[int], dict[int, list[history.Touch]]]:
+    """Auto-dial's own finished calls to these leads since `since` (other runs), and the call
+    records this run's calls took (those never count against its own retries)."""
+    start = datetime.fromtimestamp(since, tz=UTC)
+    async with deps.sessions() as session:
+        calls = (
+            await session.scalars(
+                select(Call).where(
+                    Call.account_id == account_id,
+                    or_(Call.lead_id.in_(lead_ids), Call.session_id == run_id),
+                    Call.started_at >= start,
+                )
+            )
+        ).all()
+    skip = frozenset(c.note_id for c in calls if c.session_id == run_id and c.note_id is not None)
+    own: dict[int, list[history.Touch]] = {}
+    for call in calls:
+        if call.session_id == run_id or call.result not in ("answered", *NOT_ANSWERED):
+            continue
+        touch = history.Touch(
+            int(call.started_at.timestamp()), True, call.result == "answered", call.note_id
+        )
+        own.setdefault(call.lead_id, []).append(touch)
+    return skip, own
+
+
+async def _picked(
+    deps: Deps,
+    client: AmoClient,
+    account_id: int,
+    due: list[dict[str, Any]],
+    pick: str,
+    since: int | None,
+    own: dict[int, list[history.Touch]],
+    skip_notes: frozenset[int],
+    now: datetime,
+) -> AsyncIterator[dict[str, Any]]:
+    """The due leads the run's pick lets through (who to call), read a batch at a time."""
+    for start in range(0, len(due), history.BATCH):
+        chunk = due[start : start + history.BATCH]
+        if since is None:
+            for lead in chunk:
+                yield lead
+            continue
+        seen = await deps.calls.load(client, account_id, chunk, since, now)
+        for lead in chunk:
+            touches = history.lead_touches(seen, lead, own.get(int(lead["id"]), []), skip_notes)
+            if history.wanted(pick, touches, since):
+                yield lead
 
 
 def _hours(conf: dict[str, Any], now: datetime) -> dict[str, Any]:

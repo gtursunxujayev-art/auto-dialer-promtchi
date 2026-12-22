@@ -473,3 +473,83 @@ async def test_skip_brings_the_lead_back_later_without_a_try(
     )
     assert how.status_code == 200
     assert (await check(http, call_id))["how"] == "tips"
+
+
+DAY = 86_400
+
+
+async def test_who_to_call_not_today_skips_leads_called_today(
+    http: httpx.AsyncClient, deps: Deps, amo: FakeAmo
+) -> None:
+    await settings(http)
+    for lead_id in (1, 2, 3):
+        amo.add_lead(lead_id, responsible=12, phones=[f"+99890{lead_id}000000"], created_at=lead_id)
+    # 17:00 in Tashkent. Lead 3 was called by hand an hour ago (no answer); lead 2's client
+    # talked yesterday evening, on the contact; lead 1 was never called.
+    amo.add_call_note("leads", 3, at=ts(deps, -3600), status=6)
+    amo.add_call_note("contacts", 5002, at=ts(deps, -20 * 3600), status=4, duration=30)
+    run = await start(http, pick="not_today")
+    assert (await next_lead(http, run))["lead"]["id"] == 2
+    response = await http.get("/widget/api/dial/current", headers=auth(12))
+    assert response.json()["session"]["pick"] == "not_today"
+
+
+async def test_a_missed_call_from_the_client_today_still_wants_a_call_back(
+    http: httpx.AsyncClient, deps: Deps, amo: FakeAmo
+) -> None:
+    await settings(http)
+    amo.add_lead(1, responsible=12, phones=["+998901000000"])
+    amo.add_call_note("leads", 1, at=ts(deps, -600), status=6, note_type="call_in")
+    run = await start(http, pick="not_today")
+    assert (await next_lead(http, run))["lead"]["id"] == 1
+
+
+async def test_who_to_call_no_answer_in_the_last_days(
+    http: httpx.AsyncClient, deps: Deps, amo: FakeAmo
+) -> None:
+    await settings(http)
+    for lead_id in (1, 2, 3, 4):
+        amo.add_lead(lead_id, responsible=12, phones=[f"+99890{lead_id}000000"], created_at=lead_id)
+    amo.add_call_note("contacts", 5001, at=ts(deps, -2 * DAY), status=6)  # missed 2 days ago
+    amo.add_call_note("leads", 2, at=ts(deps, -5 * DAY), status=6)  # missed, then the client
+    amo.add_call_note("leads", 2, at=ts(deps, -1 * DAY), status=4, duration=60, note_type="call_in")
+    amo.add_call_note("leads", 3, at=ts(deps, -10 * DAY), status=7)  # busy 10 days ago
+    # Lead 4 was never called: "no answer" needs at least one call.
+    run = await start(http, pick="no_answer_3")
+    assert (await next_lead(http, run))["lead"]["id"] == 1
+    await start(http, pick="no_answer_7")
+    assert (await next_lead(http, run))["lead"]["id"] == 1
+    await start(http, pick="no_answer_30")
+    assert (await next_lead(http, run))["lead"]["id"] == 3
+    await start(http, pick="all")
+    assert (await next_lead(http, run))["lead"]["id"] == 4
+
+
+async def test_the_runs_own_calls_do_not_stop_its_retries(
+    http: httpx.AsyncClient, deps: Deps, amo: FakeAmo
+) -> None:
+    await settings(http)
+    amo.add_lead(1, responsible=12, phones=["+998901111111"])
+    run = await start(http, pick="not_today")
+    got = await next_lead(http, run)
+    call_id = await call(http, run, got)
+    deps.clock.advance(seconds=40)
+    amo.add_call_note("leads", 1, at=ts(deps), status=6, phone="998901111111")
+    assert (await check(http, call_id))["result"] == "no_answer"
+    deps.clock.advance(minutes=31)
+    again = await next_lead(http, run)
+    assert (again["lead"]["id"], again["attempt"]) == (1, 2)
+    # Another run today leaves the lead alone: it was called today.
+    stopped = await http.post(f"/widget/api/dial/sessions/{run}/stop", headers=auth(12))
+    assert stopped.status_code == 200, stopped.text
+    other = await start(http, pick="not_today")
+    assert "lead" not in await next_lead(http, other)
+
+
+async def test_an_unknown_pick_is_refused(http: httpx.AsyncClient) -> None:
+    response = await http.post(
+        "/widget/api/dial/sessions",
+        json={"stages": [[PIPELINE, NEW]], "pick": "yesterday"},
+        headers=auth(12),
+    )
+    assert response.status_code == 422

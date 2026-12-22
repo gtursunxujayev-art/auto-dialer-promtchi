@@ -107,6 +107,9 @@ class DialSession(Base):
     # [[pipeline id, status id], ...]
     stages: Mapped[list[list[int]]] = mapped_column(JSONB, default=list)
     scope: Mapped[str] = mapped_column(String(10), default="own")
+    # Which leads of the stages: "all", "not_today" (no call today), "no_answer_3" / "_7" / "_30"
+    # (called in those days, never answered). Hand calls count: read from amoCRM's call records.
+    pick: Mapped[str] = mapped_column(String(20), default="all", server_default="all")
     started_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
     # The widget checks in while the run is open: the run's time ends at the last check-in when
     # the browser was closed without Stop.

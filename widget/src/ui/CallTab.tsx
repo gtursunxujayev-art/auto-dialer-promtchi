@@ -1,5 +1,6 @@
+import { PickField, savedPick } from "./PickField";
 import { useEffect, useState } from "preact/hooks";
-import type { Api, DialSettings, Meta, Stage } from "../lib/api";
+import type { Api, DialSettings, Meta, Pick, Stage } from "../lib/api";
 import type { DialState, Dialer } from "../lib/dialer";
 import { t, type TextKey } from "../lib/i18n";
 
@@ -48,6 +49,7 @@ export function CallTab({ api, meta, dialer }: { api: Api; meta: Meta; dialer: D
   const [canDial, setCanDial] = useState(true);
   const [picked, setPicked] = useState<Stage[]>(() => savedStages());
   const [scope, setScope] = useState<"own" | "all">("own");
+  const [pick, setPick] = useState<Pick>(() => savedPick());
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [state, setState] = useState<DialState>(dialer.state);
@@ -77,7 +79,7 @@ export function CallTab({ api, meta, dialer }: { api: Api; meta: Meta; dialer: D
     setBusy(true);
     setError(null);
     try {
-      await dialer.begin(chosen, scope);
+      await dialer.begin(chosen, scope, pick);
     } catch {
       setError(errorText(dialer.state.error));
     } finally {
@@ -127,6 +129,7 @@ export function CallTab({ api, meta, dialer }: { api: Api; meta: Meta; dialer: D
               </div>
             </div>
           ))}
+          <PickField value={pick} onChange={setPick} />
           {(conf.scope === "all" || meta.is_admin) && (
             <div class="ld-field">
               <label class="ld-radio">

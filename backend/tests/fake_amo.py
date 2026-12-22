@@ -180,6 +180,21 @@ class FakeAmo:
                 },
             )
         parts = path.split("/")
+        if len(parts) == 5 and parts[4] == "notes":
+            self.note_reads += 1
+            since = int(query.get("filter[updated_at][from]", ["0"])[0])
+            ids = {int(v[0]) for k, v in query.items() if k.startswith("filter[entity_id]")}
+            kinds = {v[0] for k, v in query.items() if k.startswith("filter[note_type]")}
+            notes = [
+                {**n, "entity_id": entity_id}
+                for (entity, entity_id), items in self.notes.items()
+                if entity == parts[3] and (not ids or entity_id in ids)
+                for n in items
+                if n["updated_at"] >= since and (not kinds or n["note_type"] in kinds)
+            ]
+            if not notes:
+                return httpx.Response(204)
+            return httpx.Response(200, json={"_embedded": {"notes": notes}})
         if len(parts) == 6 and parts[5] == "notes" and parts[4].isdigit():
             self.note_reads += 1
             since = int(query.get("filter[updated_at][from]", ["0"])[0])

@@ -6,7 +6,7 @@
  * the run (a lock in localStorage); the others show it.
  */
 
-import { ApiError, type Api, type Call, type NextLead, type Run, type Stage, type Waiting } from "./api";
+import { ApiError, type Api, type Call, type NextLead, type Pick, type Run, type Stage, type Waiting } from "./api";
 import { getLang } from "./i18n";
 import { onLeadCard, openLead, pressCall, waitFor, type How } from "./phone";
 import { utelEndedCall } from "./utel";
@@ -251,9 +251,9 @@ export class Dialer {
     await this.next();
   }
 
-  async begin(stages: Stage[], scope: "own" | "all"): Promise<void> {
+  async begin(stages: Stage[], scope: "own" | "all", pick: Pick = "all"): Promise<void> {
     try {
-      const { session } = await this.api.start(stages, scope);
+      const { session } = await this.api.start(stages, scope, pick);
       this.loadRing();
       this.claimTab();
       this.set({ run: session, done: { calls: 0, answered: 0 }, error: null });
