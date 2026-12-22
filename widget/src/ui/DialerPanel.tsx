@@ -1,8 +1,10 @@
 import { render } from "preact";
 import { useEffect, useState } from "preact/hooks";
+import type { Api } from "../lib/api";
 import type { DialState, Dialer } from "../lib/dialer";
 import { getLang, t, type TextKey } from "../lib/i18n";
 import { errorText } from "./CallTab";
+import { Launcher } from "./Launcher";
 
 const PANEL_ID = "promtchi-autodial-panel";
 
@@ -32,11 +34,12 @@ const RESULT_KEYS: Record<string, TextKey> = {
 };
 
 /** The calling panel in the bottom corner of every amoCRM page while a run is open. */
-export function DialerPanel({ dialer }: { dialer: Dialer }) {
+export function DialerPanel({ dialer, api }: { dialer: Dialer; api?: Api }) {
   const [s, setS] = useState<DialState>(dialer.state);
   const [small, setSmall] = useState(false);
   useEffect(() => dialer.subscribe(setS), [dialer]);
-  if (s.phase === "idle" || !s.run) return null;
+  // No run: the round button that starts one from any page.
+  if (s.phase === "idle" || !s.run) return api ? <Launcher api={api} dialer={dialer} /> : null;
   const paused = s.run.paused;
   const offer = s.offer;
   const btn = (label: TextKey, action: () => void, kind = "", data = "") => (
@@ -108,10 +111,10 @@ export function DialerPanel({ dialer }: { dialer: Dialer }) {
 }
 
 /** Puts the panel on the page once (it survives amoCRM's page changes: it sits on body). */
-export function mountPanel(dialer: Dialer, doc: Document = document): void {
+export function mountPanel(dialer: Dialer, doc: Document = document, api?: Api): void {
   if (doc.getElementById(PANEL_ID)) return;
   const host = doc.createElement("div");
   host.id = PANEL_ID;
   doc.body.appendChild(host);
-  render(<DialerPanel dialer={dialer} />, host);
+  render(<DialerPanel dialer={dialer} api={api} />, host);
 }
