@@ -10,7 +10,16 @@
  * The result is read on the server from the call record the phone system writes either way.
  */
 
-export type How = "tips" | "tel" | "manual";
+export type How = "tips" | "tel" | "manual" | "no_line";
+
+/** UTeL presses nothing for a user who has no UTeL line (SIP user) attached: its "phone" action
+ * returns without a call or a message (read from UTeL's widget on najotnur01, 2026-12-22, where
+ * the Admin user had none). UTeL keeps that user's line in this page global. */
+export function utelHasNoLine(win: unknown = globalThis): boolean {
+  const info = (win as { __AMO_UTEL_WIDGET_INFO__?: { sip_user?: { attached?: unknown } | null } })
+    .__AMO_UTEL_WIDGET_INFO__;
+  return !!info && !info.sip_user?.attached;
+}
 
 /** The last 9 digits: "+998 (90) 123-45-67" and "901234567" are the same number. */
 export function tail9(phone: string): string {
@@ -110,6 +119,9 @@ export async function pressCall(doc: Document, phone: string, waitMs = 8000, pre
   click(number);
   const item = await waitFor(() => findCallItem(doc, prefer), 1500);
   if (item) {
+    if (item.getAttribute("data-widget") === "utel" && utelHasNoLine(doc.defaultView ?? globalThis)) {
+      return "no_line"; // pressing it would do nothing: the manager is told why
+    }
     click(item);
     return "tips";
   }

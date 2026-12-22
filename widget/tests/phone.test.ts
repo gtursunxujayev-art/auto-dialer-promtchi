@@ -65,6 +65,25 @@ describe("phone", () => {
     expect(findCallItem(document, "")?.id).toBe("utel");
   });
 
+  it("does not press UTeL for a user with no UTeL line, and says so", async () => {
+    document.body.innerHTML = `
+      <input class="control-phone__formatted" id="num" value="+998 90-123-4567">
+      <div class="tips"><div class="tips-item" data-type="phone" data-widget="utel" id="utel">UTel</div></div>`;
+    let pressed = false;
+    document.getElementById("utel")!.addEventListener("click", () => (pressed = true));
+    const w = window as unknown as { __AMO_UTEL_WIDGET_INFO__?: unknown };
+    w.__AMO_UTEL_WIDGET_INFO__ = { widget_enable: false, sip_user: { attached: null } };
+    try {
+      expect(await pressCall(document, "+998901234567", 300)).toBe("no_line");
+      expect(pressed).toBe(false);
+      w.__AMO_UTEL_WIDGET_INFO__ = { widget_enable: true, sip_user: { attached: true, credential: {} } };
+      expect(await pressCall(document, "+998901234567", 300)).toBe("tips");
+      expect(pressed).toBe(true);
+    } finally {
+      delete w.__AMO_UTEL_WIDGET_INFO__;
+    }
+  });
+
   it("never presses copy, edit, Telegram or SMS when no phone system is there", () => {
     document.body.innerHTML = `<div class="tips">
       <div class="tips-item" data-type="copy">Копировать</div>
