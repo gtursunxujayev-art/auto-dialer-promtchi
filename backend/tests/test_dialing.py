@@ -231,6 +231,45 @@ async def test_calls_wait_for_the_calling_hours(
     assert got["opens_at"].startswith("2026-12-08T09:00")
 
 
+async def test_only_the_test_number_is_called_outside_the_hours(
+    http: httpx.AsyncClient, deps: Deps, amo: FakeAmo
+) -> None:
+    """The owner tries the widget in the evening: their own number rings, a real client never."""
+    await settings(http, call_from="09:00", call_to="18:00")
+    amo.add_lead(1, responsible=12, phones=["+998901111111"], created_at=300)  # a client
+    amo.add_lead(2, responsible=12, phones=["+998934866366", "+998901111111"], created_at=200)
+    amo.add_lead(3, responsible=12, phones=["+998 93 486 63 66"], created_at=100)  # the test lead
+    deps.clock.value = datetime(2026, 12, 7, 14, 30, tzinfo=UTC)  # 19:30 in Tashkent
+    deps.settings.after_hours_test_phones = "555:998934866366, 777:998901111111"
+    try:
+        run = await start(http)
+        got = await next_lead(http, run)
+        assert got["lead"]["id"] == 3
+        call_id = await call(http, run, got)
+        await http.post(
+            f"/widget/api/dial/calls/{call_id}/result",
+            json={"result": "answered"},
+            headers=auth(12),
+        )
+        # Nothing else is offered before 09:00, the client leads stay untouched.
+        got = await next_lead(http, run)
+        assert got["wait"] == "hours" and got["opens_at"].startswith("2026-12-08T09:00")
+    finally:
+        deps.settings.after_hours_test_phones = ""
+
+
+def test_test_phones_are_read_per_account() -> None:
+    conf = make_settings(
+        after_hours_test_phones=" 30409501:+998 93 486 63 66 ,bad,1:12, 30409501:998901111111"
+    )
+    assert conf.test_phones == {30409501: frozenset({"934866366", "901111111"})}
+    assert dialing.only_test_phones(["+998934866366"], conf.test_phones[30409501])
+    assert not dialing.only_test_phones(
+        ["+998934866366", "+998905555555"], conf.test_phones[30409501]
+    )
+    assert not dialing.only_test_phones([], conf.test_phones[30409501])
+
+
 async def test_paused_run_gives_nothing(http: httpx.AsyncClient, amo: FakeAmo) -> None:
     await settings(http)
     amo.add_lead(1, responsible=12, phones=["+998901111111"])

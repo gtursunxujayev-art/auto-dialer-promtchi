@@ -263,7 +263,9 @@ def _deps(request: Request) -> dialing.Deps:
     state = request.app.state
     if state.clients is None:
         raise HTTPException(503, "starting")
-    return dialing.Deps(state.session_factory, state.clients, state.clock)
+    return dialing.Deps(
+        state.session_factory, state.clients, state.clock, state.settings.test_phones
+    )
 
 
 def _fail(exc: dialing.DialError) -> HTTPException:
