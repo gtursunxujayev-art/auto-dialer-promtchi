@@ -118,6 +118,33 @@ async def test_record_on_the_contact_counts_and_checks_are_spaced(
     assert (await check(http, call_id))["result"] == "no_answer"
 
 
+async def test_two_leads_of_one_contact_never_share_a_record(
+    http: httpx.AsyncClient, deps: Deps, amo: FakeAmo
+) -> None:
+    """Live on najotnur01 (2026-12-22): two leads of one contact, called seconds apart; UTeL put
+    both records on the contact. The second call must wait for its own record."""
+    await settings(http)
+    amo.add_lead(2, responsible=12, contact=7000, created_at=100)
+    # the same contact (added second, so it keeps its number)
+    amo.add_lead(1, responsible=12, phones=["+998901111111"], contact=7000, created_at=200)
+    run = await start(http)
+    first = await next_lead(http, run)
+    first_call = await call(http, run, first)
+    deps.clock.advance(seconds=2)
+    amo.add_call_note("contacts", 7000, at=ts(deps), status=6, phone="998901111111")
+    deps.clock.advance(seconds=10)
+    assert (await check(http, first_call))["result"] == "no_answer"
+    second = await next_lead(http, run)
+    assert second["lead"]["id"] != first["lead"]["id"]
+    second_call = await call(http, run, second)
+    deps.clock.advance(seconds=10)
+    assert (await check(http, second_call))["result"] == "pending"  # the first record is taken
+    amo.add_call_note("contacts", 7000, at=ts(deps), status=4, duration=40, phone="998901111111")
+    deps.clock.advance(seconds=10)
+    done = await check(http, second_call)
+    assert done["result"] == "answered" and done["duration_s"] == 40
+
+
 async def test_no_answer_retries_then_moves_to_the_no_answer_stage(
     http: httpx.AsyncClient, deps: Deps, amo: FakeAmo
 ) -> None:
