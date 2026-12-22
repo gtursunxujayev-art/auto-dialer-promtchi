@@ -92,6 +92,58 @@ describe("phone", () => {
     expect(findCallItem(document)).toBeNull();
   });
 
+  it("clicks the number again when amoCRM had not wired it up yet", async () => {
+    // Live on najotnur01 (2026-12-22): the number is drawn before its click works.
+    document.body.innerHTML = `<input class="control-phone__formatted" id="num" value="+998 90-123-4567">`;
+    let clicks = 0;
+    const pressed: string[] = [];
+    document.getElementById("num")!.addEventListener("click", () => {
+      clicks += 1;
+      if (clicks < 3) return; // the first two clicks come too early
+      const tips = document.createElement("div");
+      tips.className = "tips";
+      tips.innerHTML = `<div class="tips-item" data-type="phone" data-widget="utel" id="utel">UTel</div>`;
+      document.body.appendChild(tips);
+      document.getElementById("utel")!.addEventListener("click", () => pressed.push("utel"));
+    });
+    expect(await pressCall(document, "+998901234567", 200, "UTeL")).toBe("tips");
+    expect(clicks).toBe(3);
+    expect(pressed).toEqual(["utel"]);
+  });
+
+  it("closes a list that opened without the call item and opens it again", async () => {
+    document.body.innerHTML = `<input class="control-phone__formatted" id="num" value="+998 90-123-4567">
+      <div class="tips" id="tips" hidden></div>`;
+    const tips = document.getElementById("tips")!;
+    let opens = 0;
+    const pressed: string[] = [];
+    document.getElementById("num")!.addEventListener("click", (e) => {
+      e.stopPropagation();
+      opens += 1;
+      // first open: the phone system has not added its item yet
+      tips.innerHTML =
+        opens === 1
+          ? `<div class="tips-item" data-type="copy">Копировать</div>`
+          : `<div class="tips-item" data-type="phone" data-widget="utel" id="utel">UTel</div>`;
+      tips.removeAttribute("hidden");
+      document.getElementById("utel")?.addEventListener("click", () => pressed.push("utel"));
+    });
+    document.body.addEventListener("click", (e) => {
+      if (e.target === document.body) tips.setAttribute("hidden", "");
+    });
+    expect(await pressCall(document, "+998901234567", 200, "UTeL")).toBe("tips");
+    expect(opens).toBe(2);
+    expect(pressed).toEqual(["utel"]);
+  });
+
+  it("gives up after a few clicks and asks the manager", async () => {
+    document.body.innerHTML = `<input class="control-phone__formatted" id="num" value="+998 90-123-4567">`;
+    let clicks = 0;
+    document.getElementById("num")!.addEventListener("click", () => (clicks += 1));
+    expect(await pressCall(document, "+998901234567", 100)).toBe("manual");
+    expect(clicks).toBe(5);
+  });
+
   it("uses a tel: link when no call item opens", async () => {
     document.body.innerHTML = `<a href="tel:+998901234567" id="tel">+998 90 123 45 67</a>`;
     let clicks = 0;

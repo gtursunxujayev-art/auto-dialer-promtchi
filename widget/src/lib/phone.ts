@@ -110,26 +110,53 @@ export async function waitFor<T>(find: () => T | null, ms: number, step = 150): 
   }
 }
 
-/** Presses the phone system's call button for `phone` in the open lead card. */
-export async function pressCall(doc: Document, phone: string, waitMs = 8000, prefer = ""): Promise<How> {
-  const number = await waitFor(() => findNumber(doc, phone), waitMs);
+/** Presses the phone system's call button for `phone` in the open lead card.
+ *
+ * amoCRM draws the number before it wires up the number's click (seen live on najotnur01,
+ * 2026-12-22: a click 1.2 s after opening the card did nothing, the same click a moment later
+ * opened the list). So the number is clicked again, up to `tries` times, until the call item
+ * shows; a list that opened without it (the phone system not loaded yet) is closed first. */
+export async function pressCall(
+  doc: Document,
+  phone: string,
+  waitMs = 8000,
+  prefer = "",
+  tries = 5,
+): Promise<How> {
+  let number = await waitFor(() => findNumber(doc, phone), waitMs);
   if (!number) return "manual";
-  const link = number.closest("a") ?? number;
-  const href = link.getAttribute("href") ?? "";
-  click(number);
-  const item = await waitFor(() => findCallItem(doc, prefer), 1500);
-  if (item) {
-    if (item.getAttribute("data-widget") === "utel" && utelHasNoLine(doc.defaultView ?? globalThis)) {
-      return "no_line"; // pressing it would do nothing: the manager is told why
+  const menuMs = Math.min(1500, waitMs);
+  const isTel = (el: HTMLElement) => /^(tel|sip|callto):/i.test((el.closest("a") ?? el).getAttribute("href") ?? "");
+  // A tel: link dials on every click: it is clicked once only.
+  const rounds = isTel(number) ? 1 : tries;
+  for (let attempt = 0; attempt < rounds; attempt++) {
+    if (attempt > 0) {
+      closeTips(doc);
+      number = findNumber(doc, phone) ?? number; // the card may have been drawn again
     }
-    click(item);
-    return "tips";
+    click(number);
+    const item = await waitFor(() => findCallItem(doc, prefer), menuMs);
+    if (item) {
+      if (item.getAttribute("data-widget") === "utel" && utelHasNoLine(doc.defaultView ?? globalThis)) {
+        return "no_line"; // pressing it would do nothing: the manager is told why
+      }
+      click(item);
+      return "tips";
+    }
   }
-  if (/^(tel|sip|callto):/i.test(href)) {
-    (link as HTMLElement).click();
+  if (isTel(number)) {
+    ((number.closest("a") ?? number) as HTMLElement).click();
     return "tel";
   }
   return "manual";
+}
+
+/** Closes an open list of number actions (amoCRM closes it on a click outside). */
+function closeTips(doc: Document): void {
+  const open = TIP_SELECTORS.some((selector) =>
+    Array.from(doc.querySelectorAll<HTMLElement>(selector)).some((el) => visible(el)),
+  );
+  if (open && doc.body) click(doc.body);
 }
 
 // amoCRM's page global (support asks widgets to read APP, not AMOCRM).
