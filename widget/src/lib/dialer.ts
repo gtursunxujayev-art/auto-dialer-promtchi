@@ -9,6 +9,7 @@
 import { ApiError, type Api, type Call, type NextLead, type Run, type Stage, type Waiting } from "./api";
 import { getLang } from "./i18n";
 import { onLeadCard, openLead, pressCall, waitFor, type How } from "./phone";
+import { utelEndedCall } from "./utel";
 
 export type Phase =
   | "idle" // no run
@@ -43,6 +44,9 @@ const OFFER_KEY = "promtchi-autodial-offer";
 const TAB_KEY = "promtchi-autodial-tab";
 const POLL_MS = 5000;
 const NEXT_AFTER_MS = 4000;
+/** How long the phone system's record may take after its phone in the page showed the call end;
+ * then that phone's own result is taken (UTeL writes no record for some calls). */
+const RECORD_GRACE_MS = 20_000;
 const PING_MS = 60_000;
 const TAB_STALE_MS = 15_000;
 const MAX_WAIT_MS = 5 * 60_000;
@@ -322,6 +326,16 @@ export class Dialer {
         if (fresh.result !== "pending") return this.finished(fresh);
       } catch {
         // a missed check: the next one comes
+      }
+      const ended = utelEndedCall(this.env.win, this.state.offer?.phones[0] ?? call.phone_tail, started);
+      if (ended && this.env.now() - ended.endedAt >= RECORD_GRACE_MS && this.state.call?.id === call.id) {
+        try {
+          const result = ended.answered ? "answered" : "no_answer";
+          const done = await this.api.setResult(call.id, result, getLang(), "phone", ended.talkSeconds);
+          return this.finished(done.call);
+        } catch {
+          // the next round tries again
+        }
       }
       this.poll();
     }, POLL_MS);

@@ -145,6 +145,29 @@ async def test_two_leads_of_one_contact_never_share_a_record(
     assert done["result"] == "answered" and done["duration_s"] == 40
 
 
+async def test_result_read_from_the_phone_widget_is_kept_as_such(
+    http: httpx.AsyncClient, deps: Deps, amo: FakeAmo
+) -> None:
+    await settings(http)
+    amo.add_lead(1, responsible=12, phones=["+998901111111"])
+    run = await start(http)
+    call_id = await call(http, run, await next_lead(http, run))
+    response = await http.post(
+        f"/widget/api/dial/calls/{call_id}/result",
+        json={"result": "answered", "source": "phone", "duration": 42},
+        headers=auth(12),
+    )
+    done = response.json()["call"]
+    assert done["result"] == "answered" and done["result_source"] == "phone"
+    assert done["duration_s"] == 42
+    bad = await http.post(
+        f"/widget/api/dial/calls/{call_id}/result",
+        json={"result": "answered", "source": "x"},
+        headers=auth(12),
+    )
+    assert bad.status_code == 422
+
+
 async def test_no_answer_retries_then_moves_to_the_no_answer_stage(
     http: httpx.AsyncClient, deps: Deps, amo: FakeAmo
 ) -> None:
