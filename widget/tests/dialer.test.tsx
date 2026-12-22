@@ -95,6 +95,38 @@ afterEach(() => {
 });
 
 describe("Dialer", () => {
+  it("takes UTeL's own result when UTeL wrote no record of the call", async () => {
+    // Live on najotnur01 (2026-12-22): an unanswered call of 18 s left no record in amoCRM.
+    fakeAmo(() => undefined);
+    const api = fakeApi([LEAD]);
+    const { env, fire } = fakeEnv();
+    let now = 10_000;
+    env.now = () => now;
+    const calls: unknown[] = [];
+    (window as unknown as { vue?: unknown }).vue = {
+      config: { globalProperties: { $pinia: { _s: new Map([["amoCalls", { calls }]]) } } },
+    };
+    try {
+      const dialer = new Dialer(api as unknown as Api, env);
+      await dialer.begin([[100, 1001]], "own");
+      await fire(5000);
+      expect(api.setResult).not.toHaveBeenCalled(); // UTeL still ringing
+      calls.push(
+        { direction: "outgoing", number: "998907777777", startTime: new Date(1000), endTime: new Date(3000), talkDuration: 0 },
+        { direction: "outgoing", number: "901234567", startTime: new Date(1000), endTime: new Date(19_000), talkDuration: 0 },
+      );
+      now = 25_000;
+      await fire(5000);
+      expect(api.setResult).not.toHaveBeenCalled(); // the record may still come
+      now = 40_000;
+      await fire(5000);
+      expect(api.setResult).toHaveBeenCalledWith(9, "no_answer", "uz", "phone", 0);
+      expect(dialer.state.phase).toBe("result");
+    } finally {
+      delete (window as unknown as { vue?: unknown }).vue;
+    }
+  });
+
   it("opens the lead, presses the call item and waits for the phone system's record", async () => {
     let rang = 0;
     fakeAmo(() => (rang += 1));

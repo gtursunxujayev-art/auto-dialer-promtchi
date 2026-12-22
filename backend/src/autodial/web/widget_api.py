@@ -431,13 +431,18 @@ async def set_how(request: Request, call_id: int, body: HowIn, user: CurrentUser
 class ResultIn(BaseModel):
     result: Literal["answered", "no_answer", "busy", "failed"]
     lang: Lang = "uz"
+    # "manual": the manager told it; "phone": the phone system's widget in the page showed the
+    # call end (UTeL) and the phone system wrote no record in amoCRM.
+    source: Literal["manual", "phone"] = "manual"
+    duration: int = Field(default=0, ge=0, le=86_400)
 
 
 @router.post("/dial/calls/{call_id}/result")
 async def set_result(
     request: Request, call_id: int, body: ResultIn, user: CurrentUser
 ) -> dict[str, Any]:
-    """The manager tells how the call ended (the phone system wrote no record of it)."""
+    """How the call ended when the phone system wrote no record of it: told by the manager, or
+    read by the widget from the phone system's own phone in the page."""
     try:
         call = await dialing.finish_call(
             _deps(request),
@@ -445,7 +450,8 @@ async def set_result(
             user.user_id,
             call_id,
             body.result,
-            "manual",
+            body.source,
+            duration=body.duration if body.result == "answered" else 0,
             lang=body.lang,
         )
     except dialing.DialError as exc:

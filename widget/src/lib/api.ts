@@ -138,7 +138,7 @@ export interface Call {
   started_at: string;
   finished_at: string | null;
   result: CallResult;
-  result_source: "note" | "manual" | "timeout" | "check" | null;
+  result_source: "note" | "manual" | "phone" | "timeout" | "check" | null;
   duration_s: number;
   action: string | null;
   how?: string | null;
@@ -224,8 +224,13 @@ export function createApi(ajax: AuthorizedAjax, base: string) {
       call<{ call: Call }>("POST", "/dial/calls", body),
     checkCall: (id: number, lang: string) => call<{ call: Call }>("GET", `/dial/calls/${id}?lang=${lang}`),
     setHow: (id: number, how: string) => call<{ ok: boolean }>("POST", `/dial/calls/${id}/how`, { how }),
-    setResult: (id: number, result: "answered" | "no_answer" | "busy" | "failed", lang: string) =>
-      call<{ call: Call }>("POST", `/dial/calls/${id}/result`, { result, lang }),
+    setResult: (
+      id: number,
+      result: "answered" | "no_answer" | "busy" | "failed",
+      lang: string,
+      source: "manual" | "phone" = "manual",
+      duration = 0,
+    ) => call<{ call: Call }>("POST", `/dial/calls/${id}/result`, { result, lang, source, duration }),
     stats: (days: number, userId?: number) =>
       call<Stats>("GET", `/stats?days=${days}${userId ? `&user_id=${userId}` : ""}`),
     calls: async (limit = 50) => (await call<{ calls: Call[] }>("GET", `/calls?limit=${limit}`)).calls,
