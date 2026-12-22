@@ -51,7 +51,12 @@ export function findNumber(doc: Document, phone: string): HTMLElement | null {
   return null;
 }
 
-/** The phone system's "call" item in the list that opened after clicking the number. */
+/** The phone system's "call" item in the list that opened after clicking the number.
+ *
+ * amoCRM marks every phone system's item with `data-type="phone"` and the phone system's code in
+ * `data-widget`. With one phone system the item says "Позвонить" / "Call"; with several (UTeL and
+ * onlinePBX on najotnur01) each item shows only the phone system's NAME ("UTel", "onlinePBX"), so
+ * the item is found by its mark, not by a word. Copy, edit, Telegram, SMS items are never pressed. */
 export function findCallItem(doc: Document, prefer = ""): HTMLElement | null {
   const items: HTMLElement[] = [];
   for (const selector of TIP_SELECTORS) {
@@ -59,12 +64,22 @@ export function findCallItem(doc: Document, prefer = ""): HTMLElement | null {
       if (!items.includes(el) && visible(el)) items.push(el);
     }
   }
-  const label = (el: HTMLElement) => `${el.textContent ?? ""} ${el.getAttribute("title") ?? ""} ${el.className}`;
-  const calls = items.filter((el) => CALL_WORDS.test(label(el)));
-  const want = prefer.trim().toLowerCase();
+  const label = (el: HTMLElement) =>
+    `${el.textContent ?? ""} ${el.getAttribute("title") ?? ""} ${el.getAttribute("data-widget") ?? ""}`;
+  const marked = items.filter((el) => el.getAttribute("data-type") === "phone");
+  const worded = items.filter(
+    (el) => !el.hasAttribute("data-type") && CALL_WORDS.test(`${label(el)} ${el.className}`),
+  );
+  const calls = marked.length ? marked : worded;
   // Several phone systems on one number (UTeL and onlinePBX ...): the one the admin named.
-  const named = want ? calls.find((el) => label(el).toLowerCase().includes(want)) : undefined;
+  const want = squash(prefer);
+  const named = want ? calls.find((el) => squash(label(el)).includes(want)) : undefined;
   return named ?? calls[0] ?? null;
+}
+
+/** "UTeL", "U-Tel" and "utel" are the same name. */
+function squash(text: string): string {
+  return text.toLowerCase().replace(/[^a-z0-9а-яё]/g, "");
 }
 
 function click(el: HTMLElement): void {

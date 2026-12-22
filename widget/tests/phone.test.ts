@@ -43,6 +43,36 @@ describe("phone", () => {
     expect(findCallItem(document, "Zadarma")?.id).toBe("pbx");
   });
 
+  it("presses the phone system's item when amoCRM shows only its name (several phone systems)", async () => {
+    // As read from a live najotnur01 lead card (UTeL + onlinePBX installed), 2026-12-22.
+    document.body.innerHTML = `
+      <div class="linked-form__field__value"><div class="js-control-phone control-phone">
+        <input class="control-phone__formatted" id="num" value="+998 90-123-4567"></div>
+        <div class="js-tip-holder"><div class="tips js-tip card-cf-actions-tip" id="tips" hidden>
+          <div class="tips-item js-tips-item js-cf-actions-item" data-type="phone" data-widget="utel" id="utel">UTel</div>
+          <div class="tips-item js-tips-item js-cf-actions-item" data-type="phone" data-widget="onpbx" id="pbx">onlinePBX</div>
+          <div class="tips-item js-tips-item js-cf-actions-item" data-type="write_first" id="tg">Telegram</div>
+          <div class="tips-item js-tips-item js-cf-actions-item" data-type="copy" id="copy">Копировать</div>
+          <div class="tips-item makeroi-tip" id="sms">SMS ESKIZ.UZ - Отправить смс</div>
+        </div></div></div>`;
+    const pressed: string[] = [];
+    document.getElementById("num")!.addEventListener("click", () => document.getElementById("tips")!.removeAttribute("hidden"));
+    for (const id of ["utel", "pbx", "tg", "copy", "sms"])
+      document.getElementById(id)!.addEventListener("click", () => pressed.push(id));
+    expect(await pressCall(document, "+998901234567", 500, "UTeL")).toBe("tips");
+    expect(pressed).toEqual(["utel"]);
+    expect(findCallItem(document, "onlinePBX")?.id).toBe("pbx");
+    expect(findCallItem(document, "")?.id).toBe("utel");
+  });
+
+  it("never presses copy, edit, Telegram or SMS when no phone system is there", () => {
+    document.body.innerHTML = `<div class="tips">
+      <div class="tips-item" data-type="copy">Копировать</div>
+      <div class="tips-item" data-type="write_first">Telegram</div>
+      <div class="tips-item makeroi-tip">SMS - Отправить смс</div></div>`;
+    expect(findCallItem(document)).toBeNull();
+  });
+
   it("uses a tel: link when no call item opens", async () => {
     document.body.innerHTML = `<a href="tel:+998901234567" id="tel">+998 90 123 45 67</a>`;
     let clicks = 0;
