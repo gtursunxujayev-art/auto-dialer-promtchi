@@ -71,7 +71,8 @@ export function DialerPanel({ dialer }: { dialer: Dialer }) {
             <>
               <p class="ld-dialer__status">{t("dial.calling")}</p>
               {s.how === "manual" && <p class="ld-hint" data-manual>{t("dial.manual")}</p>}
-              {(s.how === "manual" || s.callSeconds >= s.ringSeconds) && (
+              {s.how === "no_line" && <p class="ld-hint" data-no-line>{t("dial.no_line")}</p>}
+              {(s.how === "manual" || s.how === "no_line" || s.callSeconds >= s.ringSeconds) && (
                 <div data-tell>
                   <p class="ld-hint">{t("dial.tell")}</p>
                   <div class="ld-actions">
