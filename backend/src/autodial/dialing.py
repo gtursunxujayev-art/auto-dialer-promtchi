@@ -180,13 +180,26 @@ def _note_time(note: dict[str, Any]) -> int:
         return 0
 
 
-def match_note(notes: list[dict[str, Any]], *, started: int, tail: str) -> dict[str, Any] | None:
+def _note_id(note: dict[str, Any]) -> int | None:
+    try:
+        return int(note["id"])
+    except (KeyError, TypeError, ValueError):
+        return None
+
+
+def match_note(
+    notes: list[dict[str, Any]], *, started: int, tail: str, used: frozenset[int] = frozenset()
+) -> dict[str, Any] | None:
     """The first call record made after the call started, for this number when the record names
-    one (`tail`: the last 9 digits of the number called, kept with the call)."""
+    one (`tail`: the last 9 digits of the number called, kept with the call). A record another
+    call already took (`used`) is never taken again: two leads of one contact are called a few
+    seconds apart, and the phone system puts both records on the contact."""
     found = []
     for note in notes:
         params = note.get("params") or {}
         if not isinstance(params, dict) or _note_time(note) < started - NOTE_SLACK_S:
+            continue
+        if _note_id(note) in used:
             continue
         number = str(params.get("phone") or "")
         if number and tail and not ops.same_number(number, tail):
@@ -662,7 +675,22 @@ async def find_record(
         except AmoError as exc:
             log.warning("call_notes_failed", account_id=account_id, error=type(exc).__name__)
             continue
-        note = match_note(notes, started=int(started.timestamp()), tail=tail)
+        ids = [i for note in notes if (i := _note_id(note)) is not None]
+        used: frozenset[int] = frozenset()
+        if ids:
+            async with deps.sessions() as session:
+                used = frozenset(
+                    note_id
+                    for note_id in (
+                        await session.scalars(
+                            select(Call.note_id).where(
+                                Call.account_id == account_id, Call.note_id.in_(ids)
+                            )
+                        )
+                    ).all()
+                    if note_id is not None
+                )
+        note = match_note(notes, started=int(started.timestamp()), tail=tail, used=used)
         if note is not None:
             result, duration = classify(note.get("params") or {})
             note_id = note.get("id")
